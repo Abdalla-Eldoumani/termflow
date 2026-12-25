@@ -1,1344 +1,558 @@
+use chrono::{Datelike, Duration};
 use ratatui::{
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    layout::{Alignment, Constraint, Layout, Margin, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, Paragraph, BorderType, Gauge},
+    widgets::{Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph},
     Frame,
 };
-
-use std::collections::HashMap;
-use chrono::Timelike;
+use std::collections::BTreeMap;
 
 use crate::{
     app::{App, InputMode},
-    models::{TaskStatus, Priority, Category},
+    models::{Priority, TaskStatus, CUSTOM_COLORS},
+    theme::ThemeColors,
 };
 
 pub fn draw(f: &mut Frame, app: &App) {
-    let _theme_colors = app.get_theme_colors();
-    
-    // Show welcome screen for new users
+    let colors = app.get_theme_colors();
+    f.render_widget(Block::default().style(base(&colors)), f.size());
+    let area = f.size().inner(&Margin::new(1, 1));
+
     if app.should_show_welcome() {
-        draw_enhanced_welcome_screen(f, app);
+        draw_welcome(f, &colors, area);
         return;
     }
-    
     match app.input_mode {
-        InputMode::Statistics => {
-            draw_statistics_dashboard(f, app);
-        }
-        InputMode::SmartInsights => {
-            draw_smart_insights_dashboard(f, app);
-        }
-        InputMode::FocusMode => {
-            draw_focus_mode_interface(f, app);
-        }
-        InputMode::TaskDependencies => {
-            draw_task_dependencies_popup(f, app);
-        }
+        InputMode::Statistics => draw_statistics(f, app, &colors, area),
+        InputMode::Insights => draw_insights(f, app, &colors, area),
+        InputMode::FocusMode => draw_focus(f, app, &colors, area),
         _ => {
-            let chunks = Layout::default()
-                .direction(Direction::Vertical)
-                .margin(1)
-                .constraints([
-                    Constraint::Length(5),
-                    Constraint::Min(0),
-                    Constraint::Length(3),
-                ])
-                .split(f.size());
-
-            draw_header(f, app, chunks[0]);
-            
-            if let Some((msg, time)) = &app.show_message {
-                if time.elapsed().as_secs() < 3 {
-                    draw_message(f, msg, chunks[1]);
-                } else {
-                    draw_task_list_grouped(f, app, chunks[1]);
-                }
-            } else {
-                draw_task_list_grouped(f, app, chunks[1]);
-            }
-            
-            draw_status_bar(f, app, chunks[2]);
-
-            match app.input_mode {
-                InputMode::Insert => draw_input_popup(f, app),
-                InputMode::SelectCategory => draw_category_popup(f, app),
-                InputMode::CreateCategory => draw_create_category_popup(f, app),
-                InputMode::Search => draw_search_popup(f, app),
-                InputMode::PomodoroTimer => draw_pomodoro_timer(f, app),
-                InputMode::TimeBlocking => draw_time_blocking_popup(f, app),
-                _ => {}
-            }
+            let [header, list, keys] =
+                Layout::vertical([Constraint::Length(2), Constraint::Min(0), Constraint::Length(3)]).areas(area);
+            draw_header(f, app, &colors, header);
+            draw_task_list(f, app, &colors, list);
+            draw_key_box(f, app, &colors, keys);
         }
+    }
+    match app.input_mode {
+        InputMode::Insert => draw_new_task(f, app, &colors),
+        InputMode::SelectCategory => draw_category_picker(f, app, &colors),
+        InputMode::CreateCategory => draw_new_category(f, app, &colors),
+        InputMode::PomodoroTimer => draw_pomodoro(f, app, &colors),
+        InputMode::TimeBlocking => draw_time_blocking(f, app, &colors),
+        _ => {}
     }
 }
 
-fn draw_enhanced_welcome_screen(f: &mut Frame, app: &App) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .margin(2)
-        .constraints([
-            Constraint::Length(16),  // Logo - increased for full ASCII art
-            Constraint::Length(8),   // Features
-            Constraint::Length(5),   // Quick start
-            Constraint::Min(0),      // Animation
-        ])
-        .split(f.size());
-
-    // Animated logo with theme colors - FIXED ASCII ART
-    let theme_colors = app.get_theme_colors();
-    let animation_frame = app.get_welcome_animation_frame();
-    
-    let logo_lines = vec![
-        format!("{}═══════════════════════════════════════════════════════════{}", animation_frame, animation_frame),
-        "║                                                             ║".to_string(),
-        "║  ████████╗███████╗██████╗ ███╗   ███╗                     ║".to_string(),
-        "║  ╚══██╔══╝██╔════╝██╔══██╗████╗ ████║                     ║".to_string(),
-        "║     ██║   █████╗  ██████╔╝██╔████╔██║                     ║".to_string(),
-        "║     ██║   ██╔══╝  ██╔══██╗██║╚██╔╝██║                     ║".to_string(),
-        "║     ██║   ███████╗██║  ██║██║ ╚═╝ ██║                     ║".to_string(),
-        "║     ╚═╝   ╚══════╝╚═╝  ╚═╝╚═╝     ╚═╝                     ║".to_string(),
-        "║                                                             ║".to_string(),
-        "║          ███████╗██╗      ██████╗ ██╗    ██╗              ║".to_string(),
-        "║          ██╔════╝██║     ██╔═══██╗██║    ██║              ║".to_string(),
-        "║          █████╗  ██║     ██║   ██║██║ █╗ ██║              ║".to_string(),
-        "║          ██╔══╝  ██║     ██║   ██║██║███╗██║              ║".to_string(),
-        "║          ██║     ███████╗╚██████╔╝╚███╔███╔╝              ║".to_string(),
-        "║          ╚═╝     ╚══════╝ ╚═════╝  ╚══╝╚══╝               ║".to_string(),
-        format!("{}═══════════════════════════════════════════════════════════{}", animation_frame, animation_frame),
-    ];
-
-    let logo_text = logo_lines.join("\n");
-    let logo_widget = Paragraph::new(logo_text)
-        .style(Style::default().fg(theme_colors.primary).add_modifier(Modifier::BOLD))
-        .alignment(Alignment::Center);
-    
-    f.render_widget(logo_widget, chunks[0]);
-
-    // Feature highlights
-    let features = vec![
-        "🍅 Pomodoro Timer - Focus sessions with break reminders",
-        "⏰ Time Blocking - Schedule tasks into specific time slots", 
-        "🧠 Smart Insights - AI-powered productivity recommendations",
-        "🎯 Focus Mode - Distraction-free work environment",
-        "🔗 Task Dependencies - Manage task relationships",
-        "📊 Advanced Analytics - Track patterns and optimize workflow",
-    ];
-
-    let feature_items: Vec<ListItem> = features
-        .iter()
-        .map(|feature| ListItem::new(*feature))
-        .collect();
-
-    let features_list = List::new(feature_items)
-        .block(
-            Block::default()
-                .title("✨ Enhanced Features")
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(theme_colors.secondary))
-        )
-        .style(Style::default().fg(Color::White));
-    
-    f.render_widget(features_list, chunks[1]);
-
-    // Quick start guide
-    let quick_start_text = vec![
-        Line::from(vec![
-            Span::styled("🚀 Quick Start: ", Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)),
-            Span::raw("Press "),
-            Span::styled("'n'", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-            Span::raw(" to create tasks, "),
-            Span::styled("'p'", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-            Span::raw(" for Pomodoro!"),
-        ]),
-        Line::from(""),
-        Line::from(vec![
-            Span::styled("🧠 New Features: ", Style::default().fg(Color::Magenta).add_modifier(Modifier::BOLD)),
-            Span::styled("'i'", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-            Span::raw(" Smart Insights, "),
-            Span::styled("'f'", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-            Span::raw(" Focus Mode, "),
-            Span::styled("'w'", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-            Span::raw(" Welcome"),
-        ]),
-    ];
-
-    let quick_start_widget = Paragraph::new(quick_start_text)
-        .alignment(Alignment::Center)
-        .block(
-            Block::default()
-                .title("🎯 Get Started")
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(theme_colors.accent))
-        );
-    
-    f.render_widget(quick_start_widget, chunks[2]);
-
-    // Animated bottom message
-    let bottom_message = format!(
-        "{} Welcome to TermFlow Enhanced - Your AI-Powered Productivity Suite! {} Press any key to continue...",
-        animation_frame, animation_frame
-    );
-    
-    let bottom_widget = Paragraph::new(bottom_message)
-        .style(Style::default().fg(theme_colors.primary).add_modifier(Modifier::BOLD))
-        .alignment(Alignment::Center);
-    
-    f.render_widget(bottom_widget, chunks[3]);
+fn base(colors: &ThemeColors) -> Style {
+    Style::default().fg(colors.text).bg(colors.background)
 }
 
-fn draw_message(f: &mut Frame, message: &str, area: Rect) {
-    let message_widget = Paragraph::new(message)
-        .style(Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD))
-        .alignment(Alignment::Center)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(Color::Yellow))
-        );
-    
-    let centered = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Percentage(40),
-            Constraint::Length(3),
-            Constraint::Percentage(40),
-        ])
-        .split(area);
-    
-    f.render_widget(message_widget, centered[1]);
+fn bold(color: Color) -> Style {
+    Style::default().fg(color).add_modifier(Modifier::BOLD)
 }
 
-fn draw_header(f: &mut Frame, app: &App, area: Rect) {
-    let header_chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3),
-            Constraint::Length(2),
-        ])
-        .split(area);
+fn panel(title: &str, border: Color) -> Block<'_> {
+    Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border))
+}
 
-    let title_text = if app.tasks.is_empty() {
-        "╔═══════════════════════════════════════════════════════╗\n║  🚀 TermFlow Enhanced - Let's Get Things Done! 🚀     ║\n╚═══════════════════════════════════════════════════════╝"
-    } else {
-        "╔═══════════════════════════════════════════════════════╗\n║  ⚡ TermFlow Enhanced - Crushing It! ⚡               ║\n╚═══════════════════════════════════════════════════════╝"
-    };
-    
-    let title = Paragraph::new(title_text)
-        .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))
-        .alignment(Alignment::Center);
-    f.render_widget(title, header_chunks[0]);
+/// A window over the middle of the screen, sized in columns and rows. Returns the space inside its border.
+fn popup(f: &mut Frame, title: &str, (width, height): (u16, u16), border: Color, colors: &ThemeColors) -> Rect {
+    let screen = f.size();
+    let (width, height) = (width.min(screen.width), height.min(screen.height));
+    let area = Rect::new((screen.width - width) / 2, (screen.height - height) / 2, width, height);
+    let block = panel(title, border).style(base(colors));
+    let inner = block.inner(area);
+
+    f.render_widget(Clear, area);
+    f.render_widget(block, area);
+    inner
+}
+
+fn bar(filled: usize, width: usize, color: Color) -> [Span<'static>; 2] {
+    let filled = filled.min(width);
+    [
+        Span::styled("█".repeat(filled), Style::default().fg(color)),
+        Span::styled("░".repeat(width - filled), Style::default().fg(Color::DarkGray)),
+    ]
+}
+
+fn count(n: u32, word: &str) -> String {
+    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+}
+
+/// One line of typed text with the cursor after it. Text wider than the line scrolls left.
+fn draw_input(f: &mut Frame, text: &str, area: Rect) {
+    let width = Span::raw(text).width() as u16;
+    let scroll = (width + 1).saturating_sub(area.width);
+    f.render_widget(Paragraph::new(text).scroll((0, scroll)), area);
+    f.set_cursor(area.x + width - scroll, area.y);
+}
+
+fn draw_header(f: &mut Frame, app: &App, colors: &ThemeColors, area: Rect) {
+    let [title, progress] = Layout::vertical([Constraint::Length(1); 2]).areas(area);
+    f.render_widget(Paragraph::new(Line::styled("TermFlow", bold(colors.primary))), title);
 
     let (completed, total, percentage) = app.get_completion_stats();
-    let progress_label = format!("Progress: {}/{} tasks", completed, total);
-    
-    let progress = Gauge::default()
-        .block(Block::default().title(progress_label))
-        .gauge_style(Style::default().fg(Color::Green).bg(Color::DarkGray))
-        .percent(percentage as u16)
-        .label(format!("{}%", percentage as u16));
-    
-    f.render_widget(progress, header_chunks[1]);
+    if total == 0 {
+        return;
+    }
+    let mut summary = format!("{completed} of {total} done");
+    if app.finished_today() > 0 {
+        summary += &format!(", {} finished today", app.finished_today());
+    }
+    if app.stats.current_streak > 0 {
+        summary += &format!(", {}-day streak", app.stats.current_streak);
+    }
+    f.render_widget(Paragraph::new(summary).alignment(Alignment::Right), title);
+
+    let width = progress.width.saturating_sub(5) as usize;
+    let mut line = Line::from(bar(percentage as usize * width / 100, width, colors.success).to_vec());
+    line.spans.push(Span::raw(format!("{percentage:>4.0}%")));
+    f.render_widget(Paragraph::new(line), progress);
 }
 
-// Smart Insights Dashboard - NEW IMPRESSIVE FEATURE
-fn draw_smart_insights_dashboard(f: &mut Frame, app: &App) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .margin(1)
-        .constraints([
-            Constraint::Length(3),   // Title
-            Constraint::Length(8),   // Productivity Score & Stats
-            Constraint::Length(12),  // Recommendations
-            Constraint::Min(0),      // Weekly Trend & Peak Hours
-        ])
-        .split(f.size());
-
-    // Title
-    let title = Paragraph::new("🧠 Smart Insights & AI Recommendations")
-        .style(Style::default().fg(Color::Magenta).add_modifier(Modifier::BOLD))
-        .alignment(Alignment::Center)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    f.render_widget(title, chunks[0]);
-
-    // Productivity Score & Key Stats
-    let stats_chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(25),
-            Constraint::Percentage(25),
-            Constraint::Percentage(25),
-            Constraint::Percentage(25),
-        ])
-        .split(chunks[1]);
-
-    let productivity_score = app.get_productivity_score();
-    let focus_time_today = app.get_focus_time_today();
-    let (completed, total, _) = app.get_completion_stats();
-    
-    let smart_stats = vec![
-        ("🎯 Productivity", format!("{:.0}%", productivity_score)),
-        ("🍅 Focus Time", format!("{}min", focus_time_today)),
-        ("⚡ Completion", format!("{}/{}", completed, total)),
-        ("🔥 Streak", format!("{} days", app.stats.current_streak)),
-    ];
-
-    for (i, (label, value)) in smart_stats.iter().enumerate() {
-        let color = match i {
-            0 => if productivity_score >= 80.0 { Color::Green } else if productivity_score >= 60.0 { Color::Yellow } else { Color::Red },
-            1 => if focus_time_today >= 120 { Color::Green } else if focus_time_today >= 60 { Color::Yellow } else { Color::Gray },
-            _ => Color::Cyan,
-        };
-
-        let stat_widget = Paragraph::new(format!("{}\n{}", label, value))
-            .style(Style::default().fg(color))
-            .alignment(Alignment::Center)
-            .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-        f.render_widget(stat_widget, stats_chunks[i]);
+fn draw_task_list(f: &mut Frame, app: &App, colors: &ThemeColors, area: Rect) {
+    let title = if app.search.is_empty() { "Tasks".to_string() } else { format!("Tasks matching \"{}\"", app.search) };
+    let mut block = panel(&title, colors.border);
+    if let Some(message) = &app.message {
+        block = block.title_bottom(Line::styled(message.as_str(), bold(colors.accent)));
     }
 
-    // Smart Recommendations
-    let recommendations = app.get_smart_recommendations();
-    let mut rec_items = vec![
-        ListItem::new("🤖 AI-Powered Recommendations:").style(Style::default().add_modifier(Modifier::BOLD)),
-        ListItem::new(""),
-    ];
-
-    for rec in recommendations.iter().take(8) {
-        rec_items.push(ListItem::new(rec.as_str()).style(Style::default().fg(Color::White)));
+    if app.filtered_tasks.is_empty() {
+        let text = if app.search.is_empty() { "No tasks yet. Press n to add one." } else { "Nothing matches. Esc clears the search." };
+        f.render_widget(Paragraph::new(text).block(block), area);
+        return;
     }
 
-    let recommendations_list = List::new(rec_items)
-        .block(
-            Block::default()
-                .title("💡 Smart Suggestions")
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(Color::Yellow))
-        );
-    f.render_widget(recommendations_list, chunks[2]);
-
-    // Weekly Trend & Peak Hours
-    let bottom_chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
-        .split(chunks[3]);
-
-    // Weekly Productivity Trend
-    let weekly_data = app.get_weekly_productivity_trend();
-    let mut trend_items = vec![
-        ListItem::new("📈 Weekly Productivity Trend:").style(Style::default().add_modifier(Modifier::BOLD)),
-        ListItem::new(""),
-    ];
-
-    for (day, count) in weekly_data {
-        let bar_length = (count * 10).min(20) as usize;
-        let bar = "█".repeat(bar_length);
-        let empty = "░".repeat(20 - bar_length);
-        
-        let line = Line::from(vec![
-            Span::raw(format!("{:<3} ", day)),
-            Span::styled(bar, Style::default().fg(Color::Green)),
-            Span::styled(empty, Style::default().fg(Color::DarkGray)),
-            Span::raw(format!(" {}", count)),
-        ]);
-        trend_items.push(ListItem::new(line));
-    }
-
-    let trend_list = List::new(trend_items)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    f.render_widget(trend_list, bottom_chunks[0]);
-
-    // Peak Productivity Hours
-    let peak_hours = app.get_peak_productivity_hours();
-    let mut hours_items = vec![
-        ListItem::new("⏰ Peak Hours:").style(Style::default().add_modifier(Modifier::BOLD)),
-        ListItem::new(""),
-    ];
-
-    for (hour, count) in peak_hours.iter().take(5) {
-        let time_str = format!("{:02}:00", hour);
-        hours_items.push(ListItem::new(
-            format!("{} - {} tasks", time_str, count)
-        ).style(Style::default().fg(Color::Cyan)));
-    }
-
-    if peak_hours.is_empty() {
-        hours_items.push(ListItem::new("Complete more tasks to see patterns").style(Style::default().fg(Color::Gray)));
-    }
-
-    let hours_list = List::new(hours_items)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    f.render_widget(hours_list, bottom_chunks[1]);
-}
-
-// Focus Mode Interface - NEW IMPRESSIVE FEATURE
-fn draw_focus_mode_interface(f: &mut Frame, app: &App) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .margin(3)
-        .constraints([
-            Constraint::Length(8),   // Focus header
-            Constraint::Min(0),      // Current task focus
-            Constraint::Length(5),   // Controls
-        ])
-        .split(f.size());
-
-    // Focus Mode Header with ASCII art
-    let focus_header_lines = vec![
-        "🎯═══════════════════════════════════════════════════════════🎯",
-        "║                                                             ║",
-        "║                    🧘 FOCUS MODE ACTIVE 🧘                  ║",
-        "║                                                             ║",
-        "║              Minimize distractions, maximize flow           ║",
-        "║                                                             ║",
-        "🎯═══════════════════════════════════════════════════════════🎯",
-    ];
-
-    let header_text = focus_header_lines.join("\n");
-    let header_widget = Paragraph::new(header_text)
-        .style(Style::default().fg(Color::Green).add_modifier(Modifier::BOLD))
-        .alignment(Alignment::Center);
-    f.render_widget(header_widget, chunks[0]);
-
-    // Current Task Focus
-    if let Some(task) = app.get_selected_task() {
-        let task_focus = vec![
-            Line::from(vec![
-                Span::styled("🎯 CURRENT FOCUS: ", Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
-            ]),
-            Line::from(""),
-            Line::from(vec![
-                Span::styled(&task.title, Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
-            ]),
-            Line::from(""),
-            Line::from(vec![
-                Span::styled("Category: ", Style::default().fg(Color::Gray)),
-                Span::styled(task.category.display_name(), Style::default().fg(task.category.color())),
-            ]),
-            Line::from(vec![
-                Span::styled("Priority: ", Style::default().fg(Color::Gray)),
-                Span::styled(format!("{:?}", task.priority), Style::default().fg(match task.priority {
-                    Priority::High => Color::Red,
-                    Priority::Medium => Color::Yellow,
-                    Priority::Low => Color::Green,
-                })),
-            ]),
-        ];
-
-        let task_widget = Paragraph::new(task_focus)
-            .alignment(Alignment::Center)
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .border_type(BorderType::Rounded)
-                    .border_style(Style::default().fg(Color::Green))
-            );
-        f.render_widget(task_widget, chunks[1]);
-    } else {
-        let no_task_widget = Paragraph::new("No task selected for focus.\nPress Esc to exit and select a task.")
-            .style(Style::default().fg(Color::Gray))
-            .alignment(Alignment::Center)
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .border_type(BorderType::Rounded)
-                    .border_style(Style::default().fg(Color::Gray))
-            );
-        f.render_widget(no_task_widget, chunks[1]);
-    }
-
-    // Focus Mode Controls
-    let controls_text = "🧘 [Space] Toggle Focus State  |  🍅 [P] Start Pomodoro  |  🚪 [Esc] Exit Focus Mode";
-    let controls_widget = Paragraph::new(controls_text)
-        .style(Style::default().fg(Color::Cyan))
-        .alignment(Alignment::Center)
-        .block(
-            Block::default()
-                .title("Focus Controls")
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(Color::Cyan))
-        );
-    f.render_widget(controls_widget, chunks[2]);
-}
-
-// Task Dependencies Interface - NEW IMPRESSIVE FEATURE
-fn draw_task_dependencies_popup(f: &mut Frame, app: &App) {
-    let area = centered_rect(70, 60, f.size());
-    
-    let block = Block::default()
-        .title("🔗 Task Dependencies Manager")
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Magenta))
-        .style(Style::default().bg(Color::Black));
-    
-    let inner = block.inner(area);
-    f.render_widget(block, inner);
-    
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(4),   // Selected task info
-            Constraint::Length(8),   // Available tasks
-            Constraint::Length(6),   // Current dependencies
-            Constraint::Length(4),   // Instructions
-        ])
-        .split(inner);
-
-    // Selected Task Info
-    let selected_info = if let Some(task) = app.get_selected_task() {
-        format!("🎯 Managing dependencies for:\n📋 {}\n🏷️ Category: {}", 
-                task.title, task.category.display_name())
-    } else {
-        "⚠️ No task selected!\nSelect a task first to manage dependencies.".to_string()
-    };
-
-    let info_widget = Paragraph::new(selected_info)
-        .style(Style::default().fg(Color::White))
-        .alignment(Alignment::Center)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    f.render_widget(info_widget, chunks[0]);
-
-    // Available Tasks (potential dependencies)
-    let mut available_items = vec![
-        ListItem::new("📋 Available Tasks (Potential Dependencies):").style(Style::default().add_modifier(Modifier::BOLD)),
-        ListItem::new(""),
-    ];
-
-    let other_tasks: Vec<_> = app.tasks.values()
-        .filter(|task| {
-            if let Some(selected) = app.get_selected_task() {
-                task.id != selected.id
-            } else {
-                true
+    let mut items = Vec::new();
+    let mut highlighted = None;
+    let mut category = None;
+    for task in app.filtered_tasks.iter().filter_map(|id| app.tasks.get(id)) {
+        if category != Some(&task.category) {
+            if category.is_some() {
+                items.push(ListItem::new(""));
             }
-        })
-        .take(5)
-        .collect();
-
-    if other_tasks.is_empty() {
-        available_items.push(ListItem::new("No other tasks available").style(Style::default().fg(Color::Gray)));
-    } else {
-        for task in other_tasks {
-            let status_icon = match task.status {
-                TaskStatus::Todo => "□",
-                TaskStatus::InProgress => "◐",
-                TaskStatus::Done => "☑",
-            };
-            
-            available_items.push(ListItem::new(
-                format!("{} {} ({})", status_icon, task.title, task.category.display_name())
-            ).style(Style::default().fg(Color::Cyan)));
-        }
-    }
-
-    let available_list = List::new(available_items)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    f.render_widget(available_list, chunks[1]);
-
-    // Current Dependencies (placeholder for future implementation)
-    let mut deps_items = vec![
-        ListItem::new("🔗 Current Dependencies:").style(Style::default().add_modifier(Modifier::BOLD)),
-        ListItem::new(""),
-        ListItem::new("🚧 Dependency system coming soon!").style(Style::default().fg(Color::Yellow)),
-        ListItem::new("This will show tasks that must be completed first.").style(Style::default().fg(Color::Gray)),
-    ];
-
-    let deps_list = List::new(deps_items)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    f.render_widget(deps_list, chunks[2]);
-
-    // Instructions
-    let instructions = "🔗 [A] Add Dependency  |  🗑️ [D] Remove Dependency  |  🚪 [Esc] Back to Tasks";
-    let instructions_widget = Paragraph::new(instructions)
-        .style(Style::default().fg(Color::Gray))
-        .alignment(Alignment::Center)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    f.render_widget(instructions_widget, chunks[3]);
-}
-
-fn draw_pomodoro_timer(f: &mut Frame, app: &App) {
-    let area = centered_rect(70, 50, f.size());
-    
-    let (time_remaining, progress, session_name, is_running) = app.get_timer_display_info();
-    let (total_sessions, total_focus_time, today_sessions) = app.get_pomodoro_stats();
-    
-    let block = Block::default()
-        .title("🍅 Pomodoro Timer")
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Red))
-        .style(Style::default().bg(Color::Black));
-    
-    let inner = block.inner(area);
-    f.render_widget(block, inner);
-    
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3),  // Session type
-            Constraint::Length(5),  // Timer display
-            Constraint::Length(3),  // Progress bar
-            Constraint::Length(6),  // Stats
-            Constraint::Length(3),  // Controls
-        ])
-        .split(inner);
-    
-    // Session type and status
-    let status_text = if is_running {
-        if app.pomodoro_timer.is_paused {
-            format!("{} - PAUSED ⏸️", session_name)
-        } else {
-            format!("{} - RUNNING ⏰", session_name)
-        }
-    } else {
-        format!("{} - STOPPED ⏹️", session_name)
-    };
-    
-    let session_widget = Paragraph::new(status_text)
-        .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))
-        .alignment(Alignment::Center)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    f.render_widget(session_widget, chunks[0]);
-    
-    // Large timer display - FIXED formatting
-    let timer_display = format!("⏰ {}", time_remaining);
-    let timer_widget = Paragraph::new(timer_display)
-        .style(Style::default().fg(Color::White).add_modifier(Modifier::BOLD))
-        .alignment(Alignment::Center);
-    f.render_widget(timer_widget, chunks[1]);
-    
-    // Progress bar
-    let progress_widget = Gauge::default()
-        .block(Block::default().title("Progress"))
-        .gauge_style(Style::default().fg(Color::Red).bg(Color::DarkGray))
-        .percent(progress as u16)
-        .label(format!("{}%", progress as u16));
-    f.render_widget(progress_widget, chunks[2]);
-    
-    // Statistics
-    let stats_chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(33),
-            Constraint::Percentage(33),
-            Constraint::Percentage(34),
-        ])
-        .split(chunks[3]);
-    
-    let stats = vec![
-        ("🎯 Total Sessions", total_sessions.to_string()),
-        ("⏱️ Focus Time", format!("{}min", total_focus_time)),
-        ("📅 Today", format!("{} sessions", today_sessions)),
-    ];
-    
-    for (i, (label, value)) in stats.iter().enumerate() {
-        let stat_widget = Paragraph::new(format!("{}\n{}", label, value))
-            .style(Style::default().fg(Color::Yellow))
-            .alignment(Alignment::Center)
-            .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-        f.render_widget(stat_widget, stats_chunks[i]);
-    }
-    
-    // Controls
-    let controls_text = if is_running {
-        "⏸️ [Space] Pause/Resume  |  ⏹️ [S] Stop  |  🚪 [Esc] Back"
-    } else {
-        "🚪 [Esc] Back to Tasks"
-    };
-    
-    let controls_widget = Paragraph::new(controls_text)
-        .style(Style::default().fg(Color::Gray))
-        .alignment(Alignment::Center)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    f.render_widget(controls_widget, chunks[4]);
-    
-    // Show motivational message if timer is running
-    if is_running && !app.pomodoro_timer.is_paused {
-        let motivation = app.pomodoro_timer.get_motivational_message();
-        let motivation_area = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Percentage(80),
-                Constraint::Length(3),
-                Constraint::Percentage(20),
-            ])
-            .split(f.size())[1];
-        
-        let motivation_widget = Paragraph::new(motivation)
-            .style(Style::default().fg(Color::Green).add_modifier(Modifier::BOLD))
-            .alignment(Alignment::Center)
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .border_type(BorderType::Rounded)
-                    .border_style(Style::default().fg(Color::Green))
-            );
-        f.render_widget(motivation_widget, motivation_area);
-    }
-}
-
-fn draw_time_blocking_popup(f: &mut Frame, app: &App) {
-    let area = centered_rect(60, 40, f.size());
-    
-    let block = Block::default()
-        .title("⏰ Time Blocking")
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Blue))
-        .style(Style::default().bg(Color::Black));
-    
-    let inner = block.inner(area);
-    f.render_widget(block, inner);
-    
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3),  // Selected task
-            Constraint::Length(8),  // Duration options
-            Constraint::Length(6),  // Upcoming blocks
-            Constraint::Length(3),  // Instructions
-        ])
-        .split(inner);
-    
-    // Show selected task
-    let selected_task_text = if let Some(task) = app.get_selected_task() {
-        format!("📋 Selected Task: {}", task.title)
-    } else {
-        "⚠️ No task selected! Select a task first.".to_string()
-    };
-    
-    let task_widget = Paragraph::new(selected_task_text)
-        .style(Style::default().fg(Color::White))
-        .alignment(Alignment::Center)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    f.render_widget(task_widget, chunks[0]);
-    
-    // Duration options
-    let options = vec![
-        ("1", "🍅 25 minutes", "Perfect for a Pomodoro session"),
-        ("2", "⚡ 45 minutes", "Deep focus session"),
-        ("3", "🎯 60 minutes", "Extended work block"),
-        ("4", "🚀 90 minutes", "Deep work marathon"),
-    ];
-    
-    let mut option_items = vec![
-        ListItem::new("Choose time block duration:").style(Style::default().add_modifier(Modifier::BOLD)),
-        ListItem::new(""),
-    ];
-    
-    for (key, duration, desc) in options {
-        let item = ListItem::new(Line::from(vec![
-            Span::styled(format!("[{}] ", key), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-            Span::styled(duration, Style::default().fg(Color::Yellow)),
-            Span::raw(" - "),
-            Span::styled(desc, Style::default().fg(Color::Gray)),
-        ]));
-        option_items.push(item);
-    }
-    
-    let options_list = List::new(option_items)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    f.render_widget(options_list, chunks[1]);
-    
-    // Upcoming time blocks
-    let upcoming_blocks = app.get_upcoming_time_blocks();
-    let mut block_items = vec![
-        ListItem::new("📅 Upcoming Time Blocks:").style(Style::default().add_modifier(Modifier::BOLD)),
-        ListItem::new(""),
-    ];
-    
-    if upcoming_blocks.is_empty() {
-        block_items.push(ListItem::new("No upcoming time blocks scheduled.").style(Style::default().fg(Color::Gray)));
-    } else {
-        for (task_title, time, duration) in upcoming_blocks {
-            let item = ListItem::new(Line::from(vec![
-                Span::styled(format!("{} ", time), Style::default().fg(Color::Cyan)),
-                Span::styled(format!("({}) ", duration), Style::default().fg(Color::Yellow)),
-                Span::raw(task_title),
-            ]));
-            block_items.push(item);
-        }
-    }
-    
-    let blocks_list = List::new(block_items)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    f.render_widget(blocks_list, chunks[2]);
-    
-    // Instructions
-    let instructions = "Press number key to schedule time block | [Esc] Cancel";
-    let instructions_widget = Paragraph::new(instructions)
-        .style(Style::default().fg(Color::Gray))
-        .alignment(Alignment::Center)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    f.render_widget(instructions_widget, chunks[3]);
-}
-
-fn draw_category_popup(f: &mut Frame, app: &App) {
-    let area = centered_rect(50, 40, f.size());
-    
-    let mut items = vec![
-        ListItem::new("Select a category:").style(Style::default().add_modifier(Modifier::BOLD)),
-        ListItem::new(""),
-    ];
-    
-    let builtin_categories = vec![
-        (Category::Personal, "Personal tasks, life stuff"),
-        (Category::Work, "Work and professional tasks"),
-        (Category::Learning, "Learning and growth"),
-        (Category::Health, "Health and fitness"),
-        (Category::Finance, "Money matters"),
-    ];
-    
-    let mut all_categories = Vec::new();
-    
-    for (cat, desc) in builtin_categories {
-        all_categories.push(cat.clone());
-        
-        let style = if all_categories.len() - 1 == app.category_selection {
-            Style::default().bg(Color::DarkGray).add_modifier(Modifier::BOLD)
-        } else {
-            Style::default()
-        };
-        
-        let item = ListItem::new(Line::from(vec![
-            Span::raw(format!("{} ", cat.icon())),
-            Span::styled(cat.display_name(), style.fg(cat.color())),
-            Span::raw(" - "),
-            Span::styled(desc, Style::default().fg(Color::Gray)),
-        ])).style(style);
-        
-        items.push(item);
-    }
-    
-    for cat in &app.custom_categories {
-        all_categories.push(cat.clone());
-        
-        let style = if all_categories.len() - 1 == app.category_selection {
-            Style::default().bg(Color::DarkGray).add_modifier(Modifier::BOLD)
-        } else {
-            Style::default()
-        };
-        
-        let item = ListItem::new(Line::from(vec![
-            Span::raw(format!("{} ", cat.icon())),
-            Span::styled(cat.display_name(), style.fg(cat.color())),
-            Span::raw(" - "),
-            Span::styled("Custom category", Style::default().fg(Color::Gray)),
-        ])).style(style);
-        
-        items.push(item);
-    }
-    
-    let create_style = if app.category_selection == all_categories.len() {
-        Style::default().bg(Color::DarkGray).add_modifier(Modifier::BOLD)
-    } else {
-        Style::default()
-    };
-    
-    items.push(ListItem::new(Line::from(vec![
-        Span::raw("➕ "),
-        Span::styled("Create Custom Category", create_style.fg(Color::Cyan)),
-    ])).style(create_style));
-    
-    let list = List::new(items)
-        .block(
-            Block::default()
-                .title("🎯 Choose Category")
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .style(Style::default().bg(Color::Black))
-        );
-    
-    f.render_widget(list, area);
-}
-
-fn draw_create_category_popup(f: &mut Frame, app: &App) {
-    let area = centered_rect(60, 30, f.size());
-    
-    let (title, content, hint) = match app.custom_category_step {
-        0 => (
-            "Step 1/3: Category Name",
-            app.custom_category_data.name.as_str(),
-            "Enter a name for your category (e.g., 'Hobbies', 'Side Projects')"
-        ),
-        1 => {
-            let current_emoji = &app.custom_category_data.icon;
-            (
-                "Step 2/3: Choose an Icon",
-                current_emoji.as_str(),
-                "Press Tab to cycle through icons, Enter to confirm"
-            )
-        },
-        2 => {
-            let color_preview = match app.custom_category_data.color_index % 7 {
-                0 => "Red",
-                1 => "Blue", 
-                2 => "Green",
-                3 => "Yellow",
-                4 => "Magenta",
-                5 => "Cyan",
-                _ => "White",
-            };
-            (
-                "Step 3/3: Choose a Color",
-                color_preview,
-                "Enter a number 1-7 for color, or Tab to preview"
-            )
-        },
-        _ => ("", "", ""),
-    };
-    
-    let block = Block::default()
-        .title(format!("🎨 Create Custom Category - {}", title))
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .style(Style::default().bg(Color::Black));
-    
-    let inner = block.inner(area);
-    f.render_widget(block, area);
-    
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1),
-            Constraint::Length(3),
-            Constraint::Length(1),
-            Constraint::Length(2),
-        ])
-        .split(inner);
-    
-    let content_widget = Paragraph::new(content)
-        .style(Style::default().fg(Color::White).add_modifier(Modifier::BOLD))
-        .alignment(Alignment::Center);
-    f.render_widget(content_widget, chunks[1]);
-    
-    let hint_widget = Paragraph::new(hint)
-        .style(Style::default().fg(Color::Gray))
-        .alignment(Alignment::Center)
-        .wrap(ratatui::widgets::Wrap { trim: true });
-    f.render_widget(hint_widget, chunks[3]);
-    
-    if app.custom_category_step == 1 {
-        let emoji_area = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(20), Constraint::Percentage(60), Constraint::Percentage(20)])
-            .split(chunks[2])[1];
-            
-        let emojis = crate::app::App::get_emoji_options();
-        let start = app.custom_category_data.icon_selection.saturating_sub(3);
-        let end = (start + 7).min(emojis.len());
-        
-        let visible_emojis: String = emojis[start..end]
-            .iter()
-            .enumerate()
-            .map(|(i, e)| {
-                if start + i == app.custom_category_data.icon_selection {
-                    format!(" [{}] ", e)
-                } else {
-                    format!("  {}  ", e)
-                }
-            })
-            .collect();
-        
-        let emoji_display = Paragraph::new(visible_emojis)
-            .style(Style::default().fg(Color::White))
-            .alignment(Alignment::Center);
-        f.render_widget(emoji_display, emoji_area);
-    }
-}
-
-fn draw_statistics_dashboard(f: &mut Frame, app: &App) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .margin(1)
-        .constraints([
-            Constraint::Length(3),
-            Constraint::Length(10),
-            Constraint::Length(15),
-            Constraint::Min(0),
-        ])
-        .split(f.size());
-
-    let title = Paragraph::new("📊 Statistics Dashboard")
-        .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))
-        .alignment(Alignment::Center)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    f.render_widget(title, chunks[0]);
-
-    let stats_chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(25),
-            Constraint::Percentage(25),
-            Constraint::Percentage(25),
-            Constraint::Percentage(25),
-        ])
-        .split(chunks[1]);
-
-    let stats = vec![
-        ("🎯 Total Tasks", app.stats.total_tasks_created.to_string()),
-        ("✅ Completed", app.stats.total_tasks_completed.to_string()),
-        ("🔥 Current Streak", format!("{} days", app.stats.current_streak)),
-        ("🏆 Best Streak", format!("{} days", app.stats.longest_streak)),
-    ];
-
-    for (i, (label, value)) in stats.iter().enumerate() {
-        let stat_block = Block::default()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .style(Style::default().fg(Color::Yellow));
-        
-        let inner = stat_block.inner(stats_chunks[i]);
-        f.render_widget(stat_block, stats_chunks[i]);
-        
-        let stat_content = vec![
-            Line::from(label.to_string()).alignment(Alignment::Center),
-            Line::from("").alignment(Alignment::Center),
-            Line::from(Span::styled(
-                value,
-                Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)
-            )).alignment(Alignment::Center),
-        ];
-        
-        let stat_widget = Paragraph::new(stat_content)
-            .alignment(Alignment::Center);
-        f.render_widget(stat_widget, inner);
-    }
-
-    draw_category_breakdown(f, app, chunks[2]);
-    
-    draw_activity_heatmap(f, app, chunks[3]);
-}
-
-fn draw_category_breakdown(f: &mut Frame, app: &App, area: Rect) {
-    let mut category_counts: HashMap<String, usize> = HashMap::new();
-    
-    for task in app.tasks.values() {
-        let category_name = task.category.display_name();
-        *category_counts.entry(category_name).or_insert(0) += 1;
-    }
-    
-    let total_tasks = app.tasks.len().max(1);
-    
-    let mut items: Vec<ListItem> = vec![
-        ListItem::new(Line::from("📂 Tasks by Category:").style(Style::default().add_modifier(Modifier::BOLD))),
-        ListItem::new(""),
-    ];
-    
-    for (category, count) in category_counts.iter() {
-        let percentage = (*count as f32 / total_tasks as f32 * 100.0) as u16;
-        let bar_width = (percentage as usize * 30 / 100).max(1);
-        let bar = "█".repeat(bar_width);
-        let empty = "░".repeat(30 - bar_width);
-        
-        let line = Line::from(vec![
-            Span::raw(format!("{:<15} ", category)),
-            Span::styled(bar, Style::default().fg(Color::Green)),
-            Span::styled(empty, Style::default().fg(Color::DarkGray)),
-            Span::raw(format!(" {}% ({})", percentage, count)),
-        ]);
-        
-        items.push(ListItem::new(line));
-    }
-    
-    let list = List::new(items)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    
-    f.render_widget(list, area);
-}
-
-fn draw_activity_heatmap(f: &mut Frame, app: &App, area: Rect) {
-    let mut lines = vec![
-        Line::from("📅 Activity Heatmap (Last 30 days):").style(Style::default().add_modifier(Modifier::BOLD)),
-        Line::from(""),
-    ];
-    
-    let today = chrono::Local::now().date_naive();
-    let mut week_line = vec![Span::raw("    ")];
-    
-    for day in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] {
-        week_line.push(Span::raw(format!("{:>4}", day)));
-    }
-    lines.push(Line::from(week_line));
-    
-    for week in 0..5 {
-        let mut week_spans = vec![Span::raw(format!("W{} ", 5 - week))];
-        
-        for day in 0..7 {
-            let date = today - chrono::Duration::days((week * 7 + day) as i64);
-            let count = app.stats.daily_completions.get(&date).unwrap_or(&0);
-            
-            let (symbol, color) = match *count {
-                0 => ("  □ ", Color::DarkGray),
-                1..=2 => ("  ▫ ", Color::Green),
-                3..=5 => ("  ▪ ", Color::Yellow),
-                _ => ("  ■ ", Color::Red),
-            };
-            
-            week_spans.push(Span::styled(symbol, Style::default().fg(color)));
-        }
-        
-        lines.push(Line::from(week_spans));
-    }
-    
-    let heatmap = Paragraph::new(lines)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded));
-    
-    f.render_widget(heatmap, area);
-}
-
-fn draw_search_popup(f: &mut Frame, app: &App) {
-    let area = centered_rect(60, 20, f.size());
-    
-    let content = if app.tasks.is_empty() && app.input_buffer.is_empty() {
-        "No tasks to search for! Press 'n' to create your first task."
-    } else if !app.tasks.is_empty() && app.filtered_tasks.is_empty() && !app.input_buffer.is_empty() {
-        "No tasks match your search."
-    } else {
-        app.input_buffer.as_str()
-    };
-    
-    let popup = Paragraph::new(content)
-        .style(Style::default().fg(Color::White))
-        .block(
-            Block::default()
-                .title("Search Tasks")
-                .borders(Borders::ALL)
-                .style(Style::default().bg(Color::DarkGray)),
-        );
-    
-    f.render_widget(popup, area);
-}
-
-fn draw_task_list_grouped(f: &mut Frame, app: &App, area: Rect) {
-    let mut tasks_by_category: std::collections::HashMap<Category, Vec<_>> = std::collections::HashMap::new();
-    
-    for task_id in &app.filtered_tasks {
-        if let Some(task) = app.tasks.get(task_id) {
-            tasks_by_category.entry(task.category.clone()).or_insert_with(Vec::new).push(task);
-        }
-    }
-
-    let mut list_items = Vec::new();
-    let mut current_idx = 0;
-
-    let mut categories: Vec<_> = tasks_by_category.keys().cloned().collect();
-    categories.sort_by(|a, b| a.display_name().cmp(&b.display_name()));
-
-    for category in categories {
-        if let Some(tasks) = tasks_by_category.get(&category) {
-            list_items.push(ListItem::new(Line::from(vec![
-                Span::raw(format!("{} ", category.icon())),
+            items.push(ListItem::new(Line::from(vec![
+                Span::raw(format!("{} ", task.category.icon())),
                 Span::styled(
-                    category.display_name(),
-                    Style::default()
-                        .fg(category.color())
-                        .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+                    task.category.display_name(),
+                    bold(task.category.color()).add_modifier(Modifier::UNDERLINED),
                 ),
             ])));
-
-            for task in tasks {
-                let status_symbol = match task.status {
-                    TaskStatus::Todo => "□",
-                    TaskStatus::InProgress => "◐",
-                    TaskStatus::Done => "☑",
-                };
-
-                let priority_color = match task.priority {
-                    Priority::High => Color::Red,
-                    Priority::Medium => Color::Yellow,
-                    Priority::Low => Color::Green,
-                };
-
-                let mut content = vec![
-                    Span::raw("  "),
-                    Span::raw(format!("{} ", status_symbol)),
-                    Span::styled(
-                        &task.title,
-                        Style::default().fg(priority_color),
-                    ),
-                ];
-
-                if let Some(days) = task.days_until_due() {
-                    let due_text = match days {
-                        0 => "Today".to_string(),
-                        1 => "Tomorrow".to_string(),
-                        -1 => "Yesterday".to_string(),
-                        d if d < 0 => format!("{}d overdue", -d),
-                        d => format!("{}d", d),
-                    };
-                    
-                    let due_color = if task.is_overdue() {
-                        Color::Red
-                    } else if days <= 1 {
-                        Color::Yellow
-                    } else {
-                        Color::Gray
-                    };
-                    
-                    content.push(Span::raw("  "));
-                    content.push(Span::styled(due_text, Style::default().fg(due_color)));
-                }
-
-                let style = if Some(current_idx) == app.selected_task {
-                    Style::default().bg(Color::DarkGray).add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default()
-                };
-
-                list_items.push(ListItem::new(Line::from(content)).style(style));
-                current_idx += 1;
-            }
-            
-            list_items.push(ListItem::new(""));
+            category = Some(&task.category);
         }
+
+        let is_highlighted = app.selected_task == Some(task.id);
+        if is_highlighted {
+            highlighted = Some(items.len());
+        }
+        let status_symbol = match task.status {
+            TaskStatus::Todo => "□",
+            TaskStatus::InProgress => "◐",
+            TaskStatus::Done => "☑",
+        };
+        let priority_color = match task.priority {
+            Priority::High => Color::Red,
+            Priority::Medium => Color::Yellow,
+            Priority::Low => Color::Green,
+        };
+        let mut content = vec![
+            Span::raw(if is_highlighted { "> " } else { "  " }),
+            Span::raw(format!("{} ", status_symbol)),
+            Span::styled(&task.title, Style::default().fg(priority_color)),
+        ];
+
+        if let Some(days) = task.days_until_due() {
+            let due_text = match days {
+                0 => "Today".to_string(),
+                1 => "Tomorrow".to_string(),
+                -1 => "Yesterday".to_string(),
+                d if d < 0 => format!("{}d overdue", -d),
+                d => format!("{}d", d),
+            };
+            let due_color = if task.is_overdue() {
+                Color::Red
+            } else if days <= 1 {
+                Color::Yellow
+            } else {
+                Color::Gray
+            };
+            content.push(Span::raw("  "));
+            content.push(Span::styled(due_text, Style::default().fg(due_color)));
+        }
+        items.push(ListItem::new(Line::from(content)));
     }
 
-    let tasks_list = List::new(list_items)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .title("Tasks")
-        );
-
-    f.render_widget(tasks_list, area);
+    let list = List::new(items)
+        .block(block)
+        .highlight_style(Style::default().bg(Color::DarkGray).add_modifier(Modifier::BOLD));
+    // The state scrolls the list until the highlighted row is on the screen.
+    f.render_stateful_widget(list, area, &mut ListState::default().with_selected(highlighted));
 }
 
-fn draw_status_bar(f: &mut Frame, app: &App, area: Rect) {
-    let (today_done, today_total) = app.get_today_stats();
-    
-    let mode = match app.input_mode {
-        InputMode::Normal => "NORMAL",
-        InputMode::Insert => "INSERT",
-        InputMode::SelectCategory => "CATEGORY",
-        InputMode::CreateCategory => "CREATE CAT",
-        InputMode::Search => "SEARCH",
-        InputMode::Statistics => "STATS",
-        InputMode::PomodoroTimer => "POMODORO",
-        InputMode::TimeBlocking => "TIME BLOCK",
-        InputMode::SmartInsights => "AI INSIGHTS",
-        InputMode::FocusMode => "FOCUS MODE",
-        InputMode::TaskDependencies => "DEPENDENCIES",
-    };
-
-    let key_hints = match app.input_mode {
-        InputMode::Normal => "[n]ew [p]omodoro [i]nsights [f]ocus [w]elcome [s]tats [t]heme [e]xport [q]uit",
-        InputMode::Insert => "[Tab]category [Esc]cancel [Enter]save",
-        InputMode::SelectCategory => "[Tab]cycle [Enter]select [Esc]cancel",
-        InputMode::CreateCategory => "[Esc]cancel [Enter]next",
-        InputMode::Search => "[Esc]cancel [Enter]search",
-        InputMode::Statistics => "[Esc/q/s]back to tasks",
-        InputMode::PomodoroTimer => "[Space]pause/resume [s]top [Esc]back",
-        InputMode::TimeBlocking => "[1]25min [2]45min [3]60min [4]90min [Esc]cancel",
-        InputMode::SmartInsights => "[r]refresh insights [Esc]back",
-        InputMode::FocusMode => "[Space]toggle focus [Esc]exit focus",
-        InputMode::TaskDependencies => "[a]dd dependency [d]remove [Esc]back",
-    };
-
-    let hour = chrono::Local::now().hour();
-    let motivational = match (hour, today_done, today_total) {
-        (5..=11, 0, _) => " ☀️ Good morning! Let's make today amazing!",
-        (5..=11, _, _) => " ☕ Great start! Keep the momentum going!",
-        (12..=16, d, t) if d == t && t > 0 => " 🎉 Afternoon champion! All done!",
-        (12..=16, _, _) => " 💪 Afternoon grind! You've got this!",
-        (17..=20, d, t) if d == t && t > 0 => " 🌅 Evening superstar! Tasks completed!",
-        (17..=20, _, _) => " 🌙 Evening push! Finish strong!",
-        (_, d, t) if d == t && t > 0 => " 🌟 Night owl success! All done!",
-        _ => " 🦉 Late night productivity!",
-    };
-
-    let status_text = format!(
-        "{} | {} | Today: {}/{} | 🔥{}{}", 
-        mode, key_hints, today_done, today_total, app.stats.current_streak, motivational
-    );
-
-    let theme_colors = app.get_theme_colors();
-    let status = Paragraph::new(status_text)
-        .style(Style::default().fg(theme_colors.text))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(theme_colors.border))
-        );
-
-    f.render_widget(status, area);
-}
-
-fn draw_input_popup(f: &mut Frame, app: &App) {
-    let area = centered_rect(60, 20, f.size());
-    
-    let custom_title;
-    let popup_title = match &app.new_task_category {
-        Category::Work => "New Work 💼 Task",
-        Category::Personal => "New Personal 🏠 Task",
-        Category::Learning => "New Learning 📚 Task",
-        Category::Health => "New Health 💪 Task",
-        Category::Finance => "New Finance 💰 Task",
-        Category::Custom { name, icon, .. } => {
-            custom_title = format!("New {} {} Task", name, icon);
-            &custom_title
-        }
-    };
-    
-    let is_duplicate = app.check_duplicate_task(&app.input_buffer, &app.new_task_category);
-    let hint = if is_duplicate {
-        vec![
-            Span::styled("⚠️ ", Style::default().fg(Color::Yellow)),
-            Span::styled("This task already exists in this category!", Style::default().fg(Color::Yellow))
-        ]
-    } else {
-        vec![Span::raw("")]
-    };
-    
-    let input_text = Paragraph::new(app.input_buffer.as_str())
-        .style(Style::default().fg(if is_duplicate { Color::Yellow } else { Color::White }));
-    
-    let block = Block::default()
-        .title(popup_title)
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(app.new_task_category.color()))
-        .style(Style::default().bg(Color::Black));
-    
+fn draw_key_box(f: &mut Frame, app: &App, colors: &ThemeColors, area: Rect) {
+    let block = panel("", colors.border);
     let inner = block.inner(area);
     f.render_widget(block, area);
-    
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Length(1)])
-        .split(inner);
-    
-    f.render_widget(input_text, chunks[0]);
-    if is_duplicate {
-        f.render_widget(Paragraph::new(Line::from(hint)), chunks[1]);
+
+    if app.input_mode == InputMode::Search {
+        let hints = key_hints(app, colors, inner.width);
+        let [query, keys] =
+            Layout::horizontal([Constraint::Min(0), Constraint::Length(hints.width() as u16 + 1)]).areas(inner);
+        draw_input(f, &format!("/{}", app.search), query);
+        f.render_widget(Paragraph::new(hints).alignment(Alignment::Right), keys);
+    } else {
+        f.render_widget(Paragraph::new(key_hints(app, colors, inner.width)), inner);
     }
 }
 
-pub fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
-    let popup_layout = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Percentage((100 - percent_y) / 2),
-            Constraint::Percentage(percent_y),
-            Constraint::Percentage((100 - percent_y) / 2),
-        ])
-        .split(r);
+/// The keys that work right now, most useful first, as many as fit in `width`.
+fn key_hints(app: &App, colors: &ThemeColors, width: u16) -> Line<'static> {
+    let hints: &[(&str, &str)] = match app.input_mode {
+        InputMode::Normal => &[
+            ("n", "new"),
+            ("Space", "status"),
+            ("d", "delete"),
+            ("/", "search"),
+            ("p", "Pomodoro"),
+            ("w", "all keys"),
+            ("q", "quit"),
+            ("s", "statistics"),
+            ("i", "insights"),
+            ("T", "time block"),
+        ],
+        InputMode::Insert => &[("Enter", "save"), ("Tab", "category"), ("Esc", "cancel")],
+        InputMode::SelectCategory => &[("Tab", "next"), ("Enter", "choose"), ("Esc", "back")],
+        InputMode::CreateCategory => &[("Enter", "next"), ("Tab", "change"), ("Esc", "cancel")],
+        InputMode::Search => &[("Enter", "keep the filter"), ("Esc", "clear it")],
+        InputMode::PomodoroTimer => &[("Space", "pause or resume"), ("s", "stop")],
+        InputMode::TimeBlocking => &[("1 to 4", "block out the time"), ("Esc", "cancel")],
+        InputMode::FocusMode => &[("p", "start a Pomodoro"), ("Esc", "back to the list")],
+        InputMode::Statistics | InputMode::Insights => &[("Esc", "back to the list")],
+    };
 
-    Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage((100 - percent_x) / 2),
-            Constraint::Percentage(percent_x),
-            Constraint::Percentage((100 - percent_x) / 2),
-        ])
-        .split(popup_layout[1])[1]
+    let mut line = Line::default();
+    for (key, action) in hints {
+        let gap = if line.spans.is_empty() { "" } else { "  " };
+        let hint = [Span::raw(gap), Span::styled(*key, bold(colors.accent)), Span::raw(format!(" {action}"))];
+        if line.width() + hint.iter().map(Span::width).sum::<usize>() > width as usize {
+            break;
+        }
+        line.spans.extend(hint);
+    }
+    line
+}
+
+fn draw_welcome(f: &mut Frame, colors: &ThemeColors, area: Rect) {
+    let logo = [
+        "████████╗███████╗██████╗ ███╗   ███╗███████╗██╗      ██████╗ ██╗    ██╗",
+        "╚══██╔══╝██╔════╝██╔══██╗████╗ ████║██╔════╝██║     ██╔═══██╗██║    ██║",
+        "   ██║   █████╗  ██████╔╝██╔████╔██║█████╗  ██║     ██║   ██║██║ █╗ ██║",
+        "   ██║   ██╔══╝  ██╔══██╗██║╚██╔╝██║██╔══╝  ██║     ██║   ██║██║███╗██║",
+        "   ██║   ███████╗██║  ██║██║ ╚═╝ ██║██║     ███████╗╚██████╔╝╚███╔███╔╝",
+        "   ╚═╝   ╚══════╝╚═╝  ╚═╝╚═╝     ╚═╝╚═╝     ╚══════╝ ╚═════╝  ╚══╝╚══╝ ",
+    ];
+    let keys = [
+        ("n", "add a task", "p", "start a Pomodoro on the task"),
+        ("j k", "move the highlight", "b", "take a break"),
+        ("Space", "to do, in progress, done", "T", "block out time for the task"),
+        ("d", "delete the task", "f", "show only the task"),
+        ("/", "search", "s", "statistics"),
+        ("t", "next colour theme", "i", "insights"),
+        ("e", "export to JSON", "w", "this screen"),
+        ("", "", "q", "save and quit"),
+    ];
+
+    let mut lines: Vec<Line> = logo.iter().map(|row| Line::styled(*row, bold(colors.primary))).collect();
+    lines.push(Line::raw(""));
+    lines.push(Line::raw("A to-do list and a Pomodoro timer, all from the keyboard."));
+    lines.push(Line::raw(""));
+    for (left, left_action, right, right_action) in keys {
+        lines.push(Line::from(vec![
+            Span::styled(format!("{left:<7}"), bold(colors.accent)),
+            Span::raw(format!("{left_action:<28}")),
+            Span::styled(format!("{right:<4}"), bold(colors.accent)),
+            Span::raw(format!("{right_action:<28}")),
+        ]));
+    }
+    lines.push(Line::raw(""));
+    lines.push(Line::styled("Press any key to start", bold(colors.primary)));
+
+    let height = (lines.len() as u16).min(area.height);
+    let area = Rect { y: area.y + (area.height - height) / 2, height, ..area };
+    f.render_widget(Paragraph::new(lines).alignment(Alignment::Center), area);
+}
+
+fn draw_new_task(f: &mut Frame, app: &App, colors: &ThemeColors) {
+    let category = &app.new_task_category;
+    let title = format!("New task in {} {}", category.icon(), category.display_name());
+    let inner = popup(f, &title, (64, 4), category.color(), colors);
+    let [input, warning] = Layout::vertical([Constraint::Length(1); 2]).areas(inner);
+
+    draw_input(f, &app.input_buffer, input);
+    if app.check_duplicate_task(&app.input_buffer, category) {
+        f.render_widget(Paragraph::new("That task is on the list already.").style(bold(colors.accent)), warning);
+    }
+}
+
+fn draw_category_picker(f: &mut Frame, app: &App, colors: &ThemeColors) {
+    let mut items: Vec<ListItem> = app
+        .get_all_categories()
+        .iter()
+        .map(|category| {
+            ListItem::new(Line::from(vec![
+                Span::raw(format!("{} ", category.icon())),
+                Span::styled(category.display_name(), bold(category.color())),
+            ]))
+        })
+        .collect();
+    items.push(ListItem::new("+  New category"));
+
+    let inner = popup(f, "Category", (40, items.len() as u16 + 2), colors.border, colors);
+    let list = List::new(items)
+        .highlight_symbol("> ")
+        .highlight_style(Style::default().bg(Color::DarkGray).add_modifier(Modifier::BOLD));
+    f.render_stateful_widget(list, inner, &mut ListState::default().with_selected(Some(app.category_selection)));
+}
+
+fn draw_new_category(f: &mut Frame, app: &App, colors: &ThemeColors) {
+    let new_category = &app.custom_category_data;
+    let title = match app.custom_category_step {
+        0 => "New category, 1 of 3: name",
+        1 => "New category, 2 of 3: icon",
+        _ => "New category, 3 of 3: colour, or press 1 to 7",
+    };
+    let inner = popup(f, title, (66, 3), colors.border, colors);
+
+    match app.custom_category_step {
+        0 => draw_input(f, &new_category.name, inner),
+        1 => {
+            let icons = App::get_emoji_options();
+            let start = new_category.icon_selection.saturating_sub(3).min(icons.len() - 7);
+            let row: String = icons
+                .iter()
+                .enumerate()
+                .skip(start)
+                .take(7)
+                .map(|(i, icon)| if i == new_category.icon_selection { format!("[{icon}] ") } else { format!(" {icon}  ") })
+                .collect();
+            f.render_widget(Paragraph::new(row).alignment(Alignment::Center), inner);
+        }
+        _ => {
+            let row: Vec<Span> = CUSTOM_COLORS
+                .iter()
+                .enumerate()
+                .map(|(i, (name, color))| {
+                    let text = if i == new_category.color_index as usize { format!("[{name}] ") } else { format!(" {name}  ") };
+                    Span::styled(text, bold(*color))
+                })
+                .collect();
+            f.render_widget(Paragraph::new(Line::from(row)).alignment(Alignment::Center), inner);
+        }
+    }
+}
+
+fn draw_pomodoro(f: &mut Frame, app: &App, colors: &ThemeColors) {
+    let inner = popup(f, "Pomodoro", (60, 9), colors.error, colors);
+    let timer = &app.pomodoro_timer;
+    let task = app.timer_task_id.and_then(|id| app.tasks.get(&id));
+    let (sessions, minutes, today) = app.get_pomodoro_stats();
+    let width = inner.width.saturating_sub(4) as usize;
+    let filled = timer.get_progress_percentage() as usize * width / 100;
+
+    let lines = vec![
+        Line::styled(
+            format!("{}{}", timer.get_session_display_name(), if timer.is_paused { ", paused" } else { "" }),
+            bold(colors.primary),
+        ),
+        Line::raw(task.map_or("", |task| task.title.as_str())),
+        Line::raw(""),
+        Line::styled(timer.get_remaining_time_formatted(), bold(colors.text)),
+        Line::from(bar(filled, width, colors.error).to_vec()),
+        Line::raw(""),
+        Line::raw(format!("{} so far, {}. {} today.", count(sessions, "Pomodoro"), count(minutes, "minute"), today)),
+    ];
+    f.render_widget(Paragraph::new(lines).alignment(Alignment::Center), inner);
+}
+
+fn draw_time_blocking(f: &mut Frame, app: &App, colors: &ThemeColors) {
+    let inner = popup(f, "Time blocking", (60, 13), colors.secondary, colors);
+    let task = app.get_selected_task().map_or("No task is highlighted.", |task| task.title.as_str());
+
+    let mut lengths = Line::default();
+    for (key, minutes) in [("1", 25), ("2", 45), ("3", 60), ("4", 90)] {
+        lengths.spans.push(Span::styled(key, bold(colors.accent)));
+        lengths.spans.push(Span::raw(format!(" {minutes} minutes  ")));
+    }
+    let mut lines = vec![
+        Line::styled(task, bold(colors.primary)),
+        Line::raw(""),
+        lengths,
+        Line::raw("The block starts five minutes from now."),
+        Line::raw(""),
+        Line::styled("Coming up", bold(colors.text)),
+    ];
+
+    let blocks = app.get_upcoming_time_blocks();
+    if blocks.is_empty() {
+        lines.push(Line::raw("Nothing yet."));
+    }
+    for (start, minutes, title) in blocks {
+        lines.push(Line::raw(format!("{}  {minutes} min  {title}", start.format("%H:%M"))));
+    }
+    f.render_widget(Paragraph::new(lines), inner);
+}
+
+fn draw_cards(f: &mut Frame, cards: [(&str, String); 4], colors: &ThemeColors, area: Rect) {
+    let columns: [Rect; 4] = Layout::horizontal([Constraint::Ratio(1, 4); 4]).areas(area);
+    for ((label, value), column) in cards.into_iter().zip(columns) {
+        let text = vec![Line::raw(label), Line::styled(value, bold(colors.success))];
+        let card = Paragraph::new(text).alignment(Alignment::Center).block(panel("", colors.border));
+        f.render_widget(card, column);
+    }
+}
+
+fn draw_statistics(f: &mut Frame, app: &App, colors: &ThemeColors, area: Rect) {
+    let [title, cards, panels, keys] =
+        Layout::vertical([Constraint::Length(1), Constraint::Length(4), Constraint::Min(0), Constraint::Length(1)])
+            .areas(area);
+    let [categories, heatmap] = Layout::horizontal([Constraint::Min(0), Constraint::Length(38)]).areas(panels);
+
+    f.render_widget(Paragraph::new(Line::styled("Statistics", bold(colors.primary))), title);
+    let cards_text = [
+        ("Added", count(app.stats.total_tasks_created as u32, "task")),
+        ("Finished", count(app.stats.total_tasks_completed as u32, "task")),
+        ("Streak", count(app.stats.current_streak, "day")),
+        ("Best streak", count(app.stats.longest_streak, "day")),
+    ];
+    draw_cards(f, cards_text, colors, cards);
+    draw_category_breakdown(f, app, colors, categories);
+    draw_heatmap(f, app, colors, heatmap);
+    f.render_widget(Paragraph::new(key_hints(app, colors, keys.width)), keys);
+}
+
+fn draw_category_breakdown(f: &mut Frame, app: &App, colors: &ThemeColors, area: Rect) {
+    let mut category_counts: BTreeMap<String, usize> = BTreeMap::new();
+    for task in app.tasks.values() {
+        *category_counts.entry(task.category.display_name()).or_insert(0) += 1;
+    }
+
+    let block = panel("Tasks by category", colors.border);
+    let width = block.inner(area).width.saturating_sub(23) as usize;
+    let lines: Vec<Line> = category_counts
+        .iter()
+        .map(|(category, tasks)| {
+            let share = *tasks as f32 / app.tasks.len() as f32;
+            let mut line = Line::raw(format!("{category:<12.12} "));
+            line.spans.extend(bar(((share * width as f32) as usize).max(1), width, colors.success));
+            line.spans.push(Span::raw(format!("{:>4.0}% {tasks:>4}", share * 100.0)));
+            line
+        })
+        .collect();
+    f.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+/// One row per calendar week, Monday first, ending with this week.
+fn draw_heatmap(f: &mut Frame, app: &App, colors: &ThemeColors, area: Rect) {
+    let today = app.now.date_naive();
+    let this_monday = today - Duration::days(today.weekday().num_days_from_monday() as i64);
+
+    let mut lines = vec![Line::raw("       Mon Tue Wed Thu Fri Sat Sun")];
+    for weeks_ago in (0..5).rev() {
+        let monday = this_monday - Duration::weeks(weeks_ago);
+        let mut line = Line::raw(monday.format("%b %d ").to_string());
+        for day in monday.iter_days().take(7).take_while(|day| *day <= today) {
+            let (symbol, color) = match app.stats.daily_completions.get(&day).unwrap_or(&0) {
+                0 => ("· ", Color::Gray),
+                1..=2 => ("░░", Color::Green),
+                3..=5 => ("▒▒", Color::Yellow),
+                _ => ("██", Color::Red),
+            };
+            line.spans.push(Span::styled(format!("{symbol}  "), Style::default().fg(color)));
+        }
+        lines.push(line);
+    }
+    lines.push(Line::raw(""));
+    lines.push(Line::raw("· none  ░░ 1-2  ▒▒ 3-5  ██ 6+"));
+
+    f.render_widget(Paragraph::new(lines).block(panel("Finished, last five weeks", colors.border)), area);
+}
+
+fn draw_insights(f: &mut Frame, app: &App, colors: &ThemeColors, area: Rect) {
+    let [title, cards, suggestions, bottom, keys] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(4),
+        Constraint::Length(6),
+        Constraint::Min(0),
+        Constraint::Length(1),
+    ])
+    .areas(area);
+    let [week, hours] = Layout::horizontal([Constraint::Percentage(60), Constraint::Percentage(40)]).areas(bottom);
+
+    f.render_widget(Paragraph::new(Line::styled("Insights", bold(colors.primary))), title);
+    let score = Paragraph::new("Score is % done, +10 per streak day, +20 for a Pomodoro today");
+    f.render_widget(score.alignment(Alignment::Right), title);
+
+    let (completed, total, _) = app.get_completion_stats();
+    let cards_text = [
+        ("Score", format!("{:.0}", app.get_productivity_score())),
+        ("Focus today", count(app.get_focus_time_today(), "minute")),
+        ("Done", format!("{completed} of {total}")),
+        ("Streak", count(app.stats.current_streak, "day")),
+    ];
+    draw_cards(f, cards_text, colors, cards);
+
+    let lines: Vec<Line> = app.get_suggestions().into_iter().map(Line::raw).collect();
+    f.render_widget(Paragraph::new(lines).block(panel("Suggestions", colors.border)), suggestions);
+
+    let trend = app.get_weekly_productivity_trend();
+    let busiest = trend.iter().map(|(_, finished)| *finished).max().unwrap_or(0).max(1) as usize;
+    let block = panel("Finished, last seven days", colors.border);
+    let width = block.inner(week).width.saturating_sub(8) as usize;
+    let lines: Vec<Line> = trend
+        .iter()
+        .map(|(day, finished)| {
+            let mut line = Line::raw(format!("{day} "));
+            line.spans.extend(bar(*finished as usize * width / busiest, width, colors.success));
+            line.spans.push(Span::raw(format!("{finished:>4}")));
+            line
+        })
+        .collect();
+    f.render_widget(Paragraph::new(lines).block(block), week);
+
+    let mut lines: Vec<Line> = app
+        .get_peak_productivity_hours()
+        .iter()
+        .map(|(hour, finished)| Line::raw(format!("{hour:02}:00  {}", count(*finished, "task"))))
+        .collect();
+    if lines.is_empty() {
+        lines.push(Line::raw("Finish a task to see this."));
+    }
+    f.render_widget(Paragraph::new(lines).block(panel("Busiest hours", colors.border)), hours);
+    f.render_widget(Paragraph::new(key_hints(app, colors, keys.width)), keys);
+}
+
+fn draw_focus(f: &mut Frame, app: &App, colors: &ThemeColors, area: Rect) {
+    let inner = popup(f, "Focus", (60, 5), colors.success, colors);
+    let lines = match app.get_selected_task() {
+        Some(task) => {
+            let priority = format!("{:?}", task.priority).to_lowercase();
+            vec![
+                Line::styled(task.title.as_str(), bold(colors.primary)),
+                Line::raw(""),
+                Line::raw(format!("{} {}, {priority} priority", task.category.icon(), task.category.display_name())),
+            ]
+        }
+        None => vec![Line::raw("No task is highlighted.")],
+    };
+    f.render_widget(Paragraph::new(lines).alignment(Alignment::Center), inner);
+
+    let keys = Rect { y: area.bottom().saturating_sub(1), height: area.height.min(1), ..area };
+    f.render_widget(Paragraph::new(key_hints(app, colors, keys.width)), keys);
 }
