@@ -806,7 +806,7 @@ impl App {
         }
         
         let mut sorted_hours: Vec<_> = hour_counts.into_iter().collect();
-        sorted_hours.sort_by(|a, b| b.1.cmp(&a.1));
+        sorted_hours.sort_by_key(|(hour, count)| (Reverse(*count), *hour));
         sorted_hours.truncate(5);
         sorted_hours
     }
