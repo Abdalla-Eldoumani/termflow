@@ -40,7 +40,7 @@ fn main() -> Result<()> {
 fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, mut app: App, ) -> Result<()> {
     loop {
         app.check_message_timeout();
-        app.tick_timer();
+        app.tick(chrono::Local::now());
         app.update_welcome_animation();
         terminal.draw(|f| ui::draw(f, &app))?;
 
