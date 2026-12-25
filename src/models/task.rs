@@ -133,8 +133,7 @@ pub struct Task {
 }
 
 impl Task {
-    pub fn new(title: String) -> Self {
-        let now = Local::now();
+    pub fn new(title: String, now: DateTime<Local>) -> Self {
         Self {
             id: Uuid::new_v4(),
             title,
@@ -203,16 +202,14 @@ impl Task {
         });
     }
 
-    pub fn start_pomodoro(&mut self, session_type: PomodoroType, duration_minutes: u32) -> Uuid {
-        let session = PomodoroSession {
+    pub fn start_pomodoro(&mut self, session_type: PomodoroType, duration_minutes: u32, now: DateTime<Local>) {
+        self.pomodoro_sessions.push(PomodoroSession {
             task_id: self.id,
-            start_time: Local::now(),
+            start_time: now,
             duration_minutes,
             completed: false,
             session_type,
-        };
-        self.pomodoro_sessions.push(session);
-        self.id
+        });
     }
 
     pub fn complete_pomodoro(&mut self) {
