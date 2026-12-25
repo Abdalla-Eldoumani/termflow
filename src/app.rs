@@ -553,6 +553,9 @@ impl App {
                 }
                 
                 self.input_mode = InputMode::Normal;
+                if let Err(error) = self.save() {
+                    self.show_temporary_message(format!("Couldn't save: {error}"));
+                }
             }
             TimerEvent::BreakCompleted | TimerEvent::LongBreakCompleted => {
                 self.show_temporary_message("🚀 Break over! Ready to focus? Press 'p' to start Pomodoro.".to_string());
