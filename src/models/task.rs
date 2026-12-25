@@ -56,7 +56,7 @@ pub enum PomodoroType {
     LongBreak,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Category {
     Work,
     Personal,
@@ -152,23 +152,8 @@ impl Task {
         }
     }
 
-    pub fn with_description(mut self, description: String) -> Self {
-        self.description = Some(description);
-        self
-    }
-
-    pub fn with_priority(mut self, priority: Priority) -> Self {
-        self.priority = priority;
-        self
-    }
-
     pub fn with_category(mut self, category: Category) -> Self {
         self.category = category;
-        self
-    }
-
-    pub fn with_due_date(mut self, due_date: DateTime<Local>) -> Self {
-        self.due_date = Some(due_date);
         self
     }
 
@@ -187,11 +172,6 @@ impl Task {
 
     pub fn is_overdue(&self) -> bool {
         self.days_until_due().map(|days| days < 0).unwrap_or(false)
-    }
-
-    pub fn with_estimated_duration(mut self, minutes: u32) -> Self {
-        self.estimated_duration_minutes = Some(minutes);
-        self
     }
 
     pub fn add_time_block(&mut self, start_time: DateTime<Local>, duration_minutes: u32) {
@@ -224,18 +204,5 @@ impl Task {
             .filter(|s| s.completed && s.session_type == PomodoroType::Work)
             .map(|s| s.duration_minutes)
             .sum()
-    }
-
-    pub fn get_active_time_block(&self) -> Option<&TimeBlock> {
-        self.time_blocks
-            .iter()
-            .find(|block| block.status == TimeBlockStatus::InProgress)
-    }
-
-    pub fn has_scheduled_time_today(&self) -> bool {
-        let today = Local::now().date_naive();
-        self.time_blocks
-            .iter()
-            .any(|block| block.start_time.date_naive() == today)
     }
 }
