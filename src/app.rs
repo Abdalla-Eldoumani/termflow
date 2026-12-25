@@ -441,6 +441,12 @@ impl App {
             .copied()
         {
             if let Some(task) = self.tasks.get_mut(&task_id) {
+                if task.status == TaskStatus::Done {
+                    self.stats.total_tasks_completed = self.stats.total_tasks_completed.saturating_sub(1);
+                    if let Some(count) = self.stats.daily_completions.get_mut(&task.updated_at.date_naive()) {
+                        *count = count.saturating_sub(1);
+                    }
+                }
                 task.status = match task.status {
                     TaskStatus::Todo => TaskStatus::InProgress,
                     TaskStatus::InProgress => TaskStatus::Done,
@@ -448,6 +454,7 @@ impl App {
                 };
                 task.updated_at = chrono::Local::now();
             }
+            self.update_streak();
         }
     }
     
