@@ -575,7 +575,10 @@ impl App {
     }
 
     pub fn get_pomodoro_stats(&self) -> (u32, u32, u32) {
-        let total_sessions = self.pomodoro_timer.completed_sessions;
+        let total_sessions = self.tasks.values()
+            .flat_map(|task| &task.pomodoro_sessions)
+            .filter(|session| session.completed && session.session_type == PomodoroType::Work)
+            .count() as u32;
         let total_focus_time: u32 = self.tasks.values()
             .map(|task| task.get_total_pomodoro_time())
             .sum();
