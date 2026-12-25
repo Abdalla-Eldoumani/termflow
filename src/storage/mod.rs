@@ -22,7 +22,6 @@ pub struct AppStats {
     pub total_tasks_completed: u64,
     pub current_streak: u32,
     pub longest_streak: u32,
-    pub last_active_date: Option<chrono::NaiveDate>,
     pub daily_completions: HashMap<chrono::NaiveDate, u32>,
 }
 
