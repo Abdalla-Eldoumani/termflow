@@ -865,7 +865,7 @@ fn draw_create_category_popup(f: &mut Frame, app: &App) {
     let (title, content, hint) = match app.custom_category_step {
         0 => (
             "Step 1/3: Category Name",
-            app.input_buffer.as_str(),
+            app.custom_category_data.name.as_str(),
             "Enter a name for your category (e.g., 'Hobbies', 'Side Projects')"
         ),
         1 => {
