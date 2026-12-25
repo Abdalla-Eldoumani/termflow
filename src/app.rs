@@ -18,16 +18,8 @@ pub enum InputMode {
     Statistics,
     PomodoroTimer,
     TimeBlocking,
-    SmartInsights,
+    Insights,
     FocusMode,
-    TaskDependencies,
-}
-
-#[derive(Debug)]
-pub struct Animation {
-    pub frames: Vec<String>,
-    pub current_frame: usize,
-    pub last_update: std::time::Instant,
 }
 
 #[derive(Debug)]
@@ -306,24 +298,6 @@ impl App {
         theme.get_colors()
     }
 
-    pub fn get_random_tip(&self) -> &'static str {
-        let tips = vec![
-            "💡 Tip: Press 's' to view your statistics dashboard!",
-            "💡 Tip: Use 't' to cycle through beautiful themes!",
-            "💡 Tip: Create custom categories with your own emojis!",
-            "💡 Tip: Your data is auto-saved every 5 seconds!",
-            "💡 Tip: Press 'e' to export your data as JSON!",
-            "💡 Tip: Use '/' to search through your tasks!",
-            "💡 Tip: Complete tasks daily to maintain your streak!",
-            "💡 Tip: Press Space to mark tasks as complete!",
-            "💡 Tip: Use Tab while creating tasks to select categories!",
-            "💡 Tip: Your longest streak is saved - try to beat it!",
-        ];
-        
-        let index = (self.stats.total_tasks_created as usize + self.stats.total_tasks_completed as usize) % tips.len();
-        tips[index]
-    }
-    
     pub fn export_data(&self) -> Result<()> {
         let data = AppData {
             tasks: self.tasks.clone(),
@@ -332,9 +306,7 @@ impl App {
             config: self.config.clone(),
         };
         
-        let filename = format!("termflow_export.json");
-        self.storage.export_to_file(&filename, &data)?;
-        Ok(())
+        self.storage.export_to_file("termflow_export.json", &data)
     }
 
     pub fn get_today_stats(&self) -> (usize, usize) {
@@ -382,22 +354,6 @@ impl App {
         }
     }
 
-    pub fn trigger_celebration(&mut self) {
-        let celebration_frames = vec![
-            "🎉", "🎊", "✨", "🌟", "⭐", "💫", "🎆", "🎇"
-        ];
-        
-        let messages = vec![
-            "🎉🎊 AMAZING! You're a productivity superstar! 🎊🎉",
-            "🚀💫 BOOM! Another task bites the dust! 💫🚀",
-            "⚡🔥 INCREDIBLE! You're on fire today! 🔥⚡",
-            "🌟✨ FANTASTIC! Keep up the great work! ✨🌟",
-        ];
-        
-        let random_idx = (self.stats.total_tasks_completed as usize) % messages.len();
-        self.show_temporary_message(messages[random_idx].to_string());
-    }
-    
     pub fn search_tasks(&mut self, query: &str) {
         if query.is_empty() {
             self.update_filtered_tasks();
@@ -656,13 +612,8 @@ impl App {
         self.show_welcome = true;
     }
 
-    // Smart Insights & AI-like Features
-    pub fn refresh_smart_insights(&mut self) {
-        self.show_temporary_message("🧠 Smart insights refreshed! Analyzing your productivity patterns...".to_string());
-    }
-
     /// Fixed rules: how much is done, Pomodoro minutes, how many categories, the hour.
-    pub fn get_smart_recommendations(&self) -> Vec<String> {
+    pub fn get_suggestions(&self) -> Vec<String> {
         let (_, total, percentage) = self.get_completion_stats();
         if total == 0 {
             return vec!["Nothing to go on yet. Add a task with n.".to_string()];
@@ -700,43 +651,6 @@ impl App {
         suggestions
     }
 
-    // Focus Mode Features
-    pub fn toggle_focus_mode(&mut self) {
-        // Toggle focus mode implementation
-        self.show_temporary_message("🎯 Focus mode toggled! Distractions minimized.".to_string());
-    }
-
-    pub fn exit_focus_mode(&mut self) {
-        self.input_mode = InputMode::Normal;
-        self.show_temporary_message("👋 Exited focus mode. Welcome back!".to_string());
-    }
-
-    pub fn is_focus_mode_active(&self) -> bool {
-        self.input_mode == InputMode::FocusMode
-    }
-
-    // Task Dependencies Features
-    pub fn add_task_dependency(&mut self) {
-        if let Some(selected_idx) = self.selected_task {
-            if let Some(_task_id) = self.filtered_tasks.get(selected_idx).copied() {
-                self.show_temporary_message("🔗 Task dependency feature coming soon! Select prerequisite task.".to_string());
-            }
-        } else {
-            self.show_temporary_message("⚠️ Select a task first to add dependencies.".to_string());
-        }
-    }
-
-    pub fn remove_task_dependency(&mut self) {
-        if let Some(selected_idx) = self.selected_task {
-            if let Some(_task_id) = self.filtered_tasks.get(selected_idx).copied() {
-                self.show_temporary_message("🔓 Task dependency removed.".to_string());
-            }
-        } else {
-            self.show_temporary_message("⚠️ Select a task first to remove dependencies.".to_string());
-        }
-    }
-
-    // Advanced Analytics
     pub fn get_productivity_score(&self) -> f32 {
         if self.tasks.is_empty() {
             return 0.0;
