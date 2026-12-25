@@ -172,6 +172,12 @@ impl Task {
         self
     }
 
+    /// `query` is lowercase already.
+    pub fn matches(&self, query: &str) -> bool {
+        self.title.to_lowercase().contains(query)
+            || self.description.as_ref().is_some_and(|text| text.to_lowercase().contains(query))
+    }
+
     pub fn days_until_due(&self) -> Option<i64> {
         self.due_date.map(|due| {
             let now = Local::now();
