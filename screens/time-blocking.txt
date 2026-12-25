@@ -1,0 +1,55 @@
+
+ TermFlow                           2 of 7 done, 2 finished today, 3-day streak
+ ████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  29%
+ ╭Tasks───────────────────────────────────────────────────────────────────────╮
+ │💪 Health                                                                   │
+ │  ☑ Book╭Time blocking─────────────────────────────────────────────╮        │
+ │        │Practice problems for Friday                              │        │
+ │📚 Learn│                                                          │        │
+ │  ◐ Read│1 25 minutes  2 45 minutes  3 60 minutes  4 90 minutes    │        │
+ │> □ Prac│The block starts five minutes from now.                   │        │
+ │        │                                                          │        │
+ │🏠 Perso│Coming up                                                 │        │
+ │  ☑ Buy │14:37  45 min  Practice problems for Friday               │        │
+ │  □ Retu│14:37  25 min  Practice problems for Friday               │        │
+ │  □ Call│                                                          │        │
+ │  □ Back│                                                          │        │
+ │        │                                                          │        │
+ │        ╰──────────────────────────────────────────────────────────╯        │
+ │                                                                            │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+ ╭────────────────────────────────────────────────────────────────────────────╮
+ │1 to 4 block out the time  Esc cancel                                       │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+
+
+
+ TermFlow                                                                   2 of 7 done, 2 finished today, 3-day streak
+ ███████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  29%
+ ╭Tasks───────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │💪 Health                                                                                                           │
+ │  ☑ Book the dentist                                                                                                │
+ │                                                                                                                    │
+ │📚 Learning                                                                                                         │
+ │  ◐ Read chapter 10 of the R╭Time blocking─────────────────────────────────────────────╮                            │
+ │> □ Practice problems for Fr│Practice problems for Friday                              │                            │
+ │                            │                                                          │                            │
+ │🏠 Personal                 │1 25 minutes  2 45 minutes  3 60 minutes  4 90 minutes    │                            │
+ │  ☑ Buy milk                │The block starts five minutes from now.                   │                            │
+ │  □ Return the library books│                                                          │                            │
+ │  □ Call the bike shop      │Coming up                                                 │                            │
+ │  □ Back up the laptop      │14:37  45 min  Practice problems for Friday               │                            │
+ │                            │14:37  25 min  Practice problems for Friday               │                            │
+ │                            │                                                          │                            │
+ │                            │                                                          │                            │
+ │                            │                                                          │                            │
+ │                            ╰──────────────────────────────────────────────────────────╯                            │
+ │                                                                                                                    │
+ │                                                                                                                    │
+ │                                                                                                                    │
+ │                                                                                                                    │
+ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │1 to 4 block out the time  Esc cancel                                                                               │
+ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
