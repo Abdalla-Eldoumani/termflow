@@ -1,4 +1,5 @@
 use chrono::{DateTime, Local};
+use ratatui::style::Color;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -65,6 +66,17 @@ pub enum Category {
     Custom { name: String, icon: String, color_index: u8 },
 }
 
+/// The colours a custom category can have. `color_index` points in here.
+pub const CUSTOM_COLORS: [(&str, Color); 7] = [
+    ("Red", Color::Red),
+    ("Blue", Color::Blue),
+    ("Green", Color::Green),
+    ("Yellow", Color::Yellow),
+    ("Magenta", Color::Magenta),
+    ("Cyan", Color::Cyan),
+    ("White", Color::White),
+];
+
 impl Category {
     pub fn icon(&self) -> &str {
         match self {
@@ -77,25 +89,14 @@ impl Category {
         }
     }
     
-    pub fn color(&self) -> ratatui::style::Color {
-        use ratatui::style::Color;
+    pub fn color(&self) -> Color {
         match self {
             Category::Work => Color::Blue,
             Category::Personal => Color::Green,
             Category::Learning => Color::Magenta,
             Category::Health => Color::Cyan,
             Category::Finance => Color::Yellow,
-            Category::Custom { color_index, .. } => {
-                match color_index % 7 {
-                    0 => Color::Red,
-                    1 => Color::Blue,
-                    2 => Color::Green,
-                    3 => Color::Yellow,
-                    4 => Color::Magenta,
-                    5 => Color::Cyan,
-                    _ => Color::White,
-                }
-            }
+            Category::Custom { color_index, .. } => CUSTOM_COLORS[*color_index as usize % 7].1,
         }
     }
 
