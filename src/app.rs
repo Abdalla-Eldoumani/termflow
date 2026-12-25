@@ -490,6 +490,10 @@ impl App {
     pub fn start_pomodoro_for_selected_task(&mut self) {
         if let Some(task_id) = self.get_selected_task().map(|t| t.id) {
             self.pomodoro_timer.start_session(PomodoroType::Work, Some(task_id));
+            let minutes = self.pomodoro_timer.settings.work_duration_minutes;
+            if let Some(task) = self.tasks.get_mut(&task_id) {
+                task.start_pomodoro(PomodoroType::Work, minutes);
+            }
             self.timer_task_id = Some(task_id);
             self.input_mode = InputMode::PomodoroTimer;
             self.show_temporary_message("🍅 Pomodoro session started! Stay focused!".to_string());
