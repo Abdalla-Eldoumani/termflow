@@ -6,7 +6,7 @@ use anyhow::Result;
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use uuid::Uuid;
-use chrono::{Duration, Local, NaiveDate, Timelike};
+use chrono::{DateTime, Duration, Local, NaiveDate, Timelike};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputMode {
@@ -56,6 +56,7 @@ pub struct App {
     pub config: AppConfig,
     pub storage: Storage,
     pub last_save: std::time::Instant,
+    pub now: DateTime<Local>,
     
     pub pomodoro_timer: PomodoroTimer,
     pub timer_task_id: Option<Uuid>,
@@ -98,6 +99,7 @@ impl App {
             show_message: None,
             storage,
             last_save: std::time::Instant::now(),
+            now: Local::now(),
             pomodoro_timer: PomodoroTimer::new(),
             timer_task_id: None,
             show_welcome,
@@ -116,6 +118,13 @@ impl App {
         }
         
         Ok(app)
+    }
+
+    /// Runs before every frame.
+    pub fn tick(&mut self, now: DateTime<Local>) {
+        self.now = now;
+        self.update_streak();
+        self.tick_timer();
     }
 
     pub fn save(&self) -> Result<()> {
@@ -175,7 +184,7 @@ impl App {
     /// Counts back from today, or from yesterday while nothing is finished yet today.
     pub fn update_streak(&mut self) {
         let finished_on = |day: NaiveDate| self.stats.daily_completions.get(&day).is_some_and(|count| *count > 0);
-        let today = Local::now().date_naive();
+        let today = self.now.date_naive();
         let start = if finished_on(today) { today } else { today - Duration::days(1) };
         let streak = start.iter_days().rev().take_while(|day| finished_on(*day)).count() as u32;
         
@@ -224,7 +233,7 @@ impl App {
             return;
         }
         
-        let task = Task::new(title)
+        let task = Task::new(title, self.now)
             .with_category(self.new_task_category.clone());
         self.tasks.insert(task.id, task);
         self.update_filtered_tasks();
@@ -237,10 +246,10 @@ impl App {
     pub fn complete_task(&mut self, task_id: Uuid) {
         if let Some(task) = self.tasks.get_mut(&task_id) {
             task.status = TaskStatus::Done;
-            task.updated_at = chrono::Local::now();
+            task.updated_at = self.now;
             
             self.stats.total_tasks_completed += 1;
-            let today = chrono::Local::now().date_naive();
+            let today = self.now.date_naive();
             *self.stats.daily_completions.entry(today).or_insert(0) += 1;
             
             self.update_streak();
@@ -323,14 +332,13 @@ impl App {
             config: self.config.clone(),
         };
         
-        let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
         let filename = format!("termflow_export.json");
         self.storage.export_to_file(&filename, &data)?;
         Ok(())
     }
 
     pub fn get_today_stats(&self) -> (usize, usize) {
-        let today = chrono::Local::now().date_naive();
+        let today = self.now.date_naive();
         let today_tasks: Vec<_> = self.tasks.values()
             .filter(|t| {
                 t.due_date.map(|d| d.date_naive() == today).unwrap_or(false) ||
@@ -445,7 +453,7 @@ impl App {
                     TaskStatus::InProgress => TaskStatus::Done,
                     TaskStatus::Done => TaskStatus::Todo,
                 };
-                task.updated_at = chrono::Local::now();
+                task.updated_at = self.now;
             }
             self.update_streak();
         }
@@ -477,7 +485,7 @@ impl App {
             self.pomodoro_timer.start_session(PomodoroType::Work, Some(task_id));
             let minutes = self.pomodoro_timer.settings.work_duration_minutes;
             if let Some(task) = self.tasks.get_mut(&task_id) {
-                task.start_pomodoro(PomodoroType::Work, minutes);
+                task.start_pomodoro(PomodoroType::Work, minutes, self.now);
             }
             self.timer_task_id = Some(task_id);
             self.input_mode = InputMode::PomodoroTimer;
@@ -573,7 +581,7 @@ impl App {
     }
 
     pub fn get_today_pomodoro_sessions(&self) -> u32 {
-        let today = chrono::Local::now().date_naive();
+        let today = self.now.date_naive();
         self.tasks.values()
             .flat_map(|task| &task.pomodoro_sessions)
             .filter(|session| {
@@ -587,7 +595,7 @@ impl App {
     pub fn add_time_block_to_selected(&mut self, duration_minutes: u32) {
         if let Some(task_id) = self.get_selected_task().map(|t| t.id) {
             if let Some(task) = self.tasks.get_mut(&task_id) {
-                let start_time = chrono::Local::now() + chrono::Duration::minutes(5); // Start in 5 minutes
+                let start_time = self.now + Duration::minutes(5);
                 task.add_time_block(start_time, duration_minutes);
                 self.show_temporary_message(format!(
                     "⏰ Time block added: {}min starting at {}", 
@@ -601,7 +609,7 @@ impl App {
     }
 
     pub fn get_upcoming_time_blocks(&self) -> Vec<(String, String, String)> {
-        let now = chrono::Local::now();
+        let now = self.now;
         let mut blocks = Vec::new();
         
         for task in self.tasks.values() {
@@ -693,7 +701,7 @@ impl App {
         }
 
         // Time-based recommendations
-        let hour = chrono::Local::now().hour();
+        let hour = self.now.hour();
         match hour {
             6..=9 => recommendations.push("🌅 Morning energy is perfect for your most important tasks!".to_string()),
             14..=16 => recommendations.push("☕ Post-lunch dip? Try a short Pomodoro session to regain focus".to_string()),
@@ -761,7 +769,7 @@ impl App {
     }
 
     pub fn get_focus_time_today(&self) -> u32 {
-        let today = chrono::Local::now().date_naive();
+        let today = self.now.date_naive();
         self.tasks.values()
             .flat_map(|task| &task.pomodoro_sessions)
             .filter(|session| {
@@ -775,10 +783,10 @@ impl App {
 
     pub fn get_weekly_productivity_trend(&self) -> Vec<(String, u32)> {
         let mut weekly_data = Vec::new();
-        let today = chrono::Local::now().date_naive();
+        let today = self.now.date_naive();
         
         for i in 0..7 {
-            let date = today - chrono::Duration::days(i);
+            let date = today - Duration::days(i);
             let day_name = date.format("%a").to_string();
             let completed_tasks = self.stats.daily_completions.get(&date).unwrap_or(&0);
             weekly_data.push((day_name, *completed_tasks));
