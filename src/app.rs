@@ -4,7 +4,7 @@ use crate::theme::Theme;
 use crate::timer::{PomodoroTimer, TimerEvent};
 use anyhow::Result;
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 use chrono::{DateTime, Duration, Local, NaiveDate, Timelike};
 
@@ -661,59 +661,43 @@ impl App {
         self.show_temporary_message("🧠 Smart insights refreshed! Analyzing your productivity patterns...".to_string());
     }
 
+    /// Fixed rules: how much is done, Pomodoro minutes, how many categories, the hour.
     pub fn get_smart_recommendations(&self) -> Vec<String> {
-        let mut recommendations = Vec::new();
-        
-        // Analyze task completion patterns
-        let completion_rate = if self.tasks.is_empty() {
-            0.0
-        } else {
-            let completed = self.tasks.values().filter(|t| t.status == crate::models::TaskStatus::Done).count();
-            (completed as f32 / self.tasks.len() as f32) * 100.0
-        };
-
-        if completion_rate < 30.0 {
-            recommendations.push("🎯 Consider breaking large tasks into smaller, manageable chunks".to_string());
-            recommendations.push("🍅 Try using Pomodoro technique for better focus".to_string());
-        } else if completion_rate > 80.0 {
-            recommendations.push("🚀 Excellent completion rate! Consider taking on more challenging tasks".to_string());
+        let (_, total, percentage) = self.get_completion_stats();
+        if total == 0 {
+            return vec!["Nothing to go on yet. Add a task with n.".to_string()];
         }
-
-        // Analyze Pomodoro usage
-        let total_pomodoro_time: u32 = self.tasks.values()
-            .map(|task| task.get_total_pomodoro_time())
-            .sum();
+        let mut suggestions = Vec::new();
         
-        if total_pomodoro_time == 0 {
-            recommendations.push("🍅 Try using the Pomodoro timer (press 'p') for focused work sessions".to_string());
-        } else if total_pomodoro_time > 300 {
-            recommendations.push("⭐ Great focus! You've accumulated significant deep work time".to_string());
-        }
-
-        // Analyze task categories
-        let mut category_counts = std::collections::HashMap::new();
-        for task in self.tasks.values() {
-            *category_counts.entry(task.category.display_name()).or_insert(0) += 1;
+        if percentage < 30.0 {
+            suggestions.push("Less than a third of the list is done. Splitting the biggest task can help.".to_string());
+        } else if percentage > 80.0 {
+            suggestions.push("More than 80% of the list is done. Add what comes next.".to_string());
         }
         
-        if category_counts.len() == 1 {
-            recommendations.push("🎨 Consider diversifying with different task categories for better balance".to_string());
+        let (_, focus_minutes, _) = self.get_pomodoro_stats();
+        if focus_minutes == 0 {
+            suggestions.push("No Pomodoros yet. Press p on a task to start one.".to_string());
+        } else if focus_minutes > 300 {
+            suggestions.push(format!("These tasks have had {} hours of Pomodoros so far.", focus_minutes / 60));
         }
-
-        // Time-based recommendations
-        let hour = self.now.hour();
-        match hour {
-            6..=9 => recommendations.push("🌅 Morning energy is perfect for your most important tasks!".to_string()),
-            14..=16 => recommendations.push("☕ Post-lunch dip? Try a short Pomodoro session to regain focus".to_string()),
-            20..=23 => recommendations.push("🌙 Evening reflection: Review completed tasks and plan tomorrow".to_string()),
+        
+        let categories: BTreeSet<_> = self.tasks.values().map(|task| &task.category).collect();
+        if categories.len() == 1 {
+            suggestions.push("Every task is in one category. Tab picks another while you add one.".to_string());
+        }
+        
+        match self.now.hour() {
+            6..=9 => suggestions.push("It's early, so do the hardest task first.".to_string()),
+            14..=16 => suggestions.push("One short Pomodoro gets you through the middle of the afternoon.".to_string()),
+            20..=23 => suggestions.push("It's late. Pick the first task for tomorrow before you quit.".to_string()),
             _ => {}
         }
-
-        if recommendations.is_empty() {
-            recommendations.push("✨ You're doing great! Keep up the productive momentum".to_string());
+        
+        if suggestions.is_empty() {
+            suggestions.push("Nothing to suggest right now.".to_string());
         }
-
-        recommendations
+        suggestions
     }
 
     // Focus Mode Features
@@ -759,7 +743,7 @@ impl App {
         }
 
         let completion_rate = self.tasks.values()
-            .filter(|t| t.status == crate::models::TaskStatus::Done)
+            .filter(|t| t.status == TaskStatus::Done)
             .count() as f32 / self.tasks.len() as f32;
 
         let streak_bonus = (self.stats.current_streak as f32 * 0.1).min(0.5);
