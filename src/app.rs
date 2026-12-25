@@ -1,8 +1,9 @@
-use crate::models::{Task, TaskStatus, Priority, Category, PomodoroType};
+use crate::models::{Task, TaskStatus, Category, PomodoroType};
 use crate::storage::{Storage, AppData, AppStats, AppConfig};
 use crate::theme::Theme;
 use crate::timer::{PomodoroTimer, TimerEvent};
 use anyhow::Result;
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use uuid::Uuid;
 use chrono::Timelike;
@@ -368,17 +369,7 @@ impl App {
     
     pub fn update_filtered_tasks(&mut self) {
         let mut tasks: Vec<_> = self.tasks.values().collect();
-        tasks.sort_by(|a, b| {
-            match (&a.priority, &b.priority) {
-                (Priority::High, Priority::High) => a.created_at.cmp(&b.created_at),
-                (Priority::High, _) => std::cmp::Ordering::Less,
-                (_, Priority::High) => std::cmp::Ordering::Greater,
-                (Priority::Medium, Priority::Medium) => a.created_at.cmp(&b.created_at),
-                (Priority::Medium, Priority::Low) => std::cmp::Ordering::Less,
-                (Priority::Low, Priority::Medium) => std::cmp::Ordering::Greater,
-                (Priority::Low, Priority::Low) => a.created_at.cmp(&b.created_at),
-            }
-        });
+        tasks.sort_by_cached_key(|task| (task.category.display_name(), task.category.clone(), Reverse(task.priority), task.created_at));
         
         self.filtered_tasks = tasks.iter().map(|t| t.id).collect();
     }
@@ -439,17 +430,7 @@ impl App {
         })
         .collect();
         
-        filtered.sort_by(|a, b| {
-            match (&a.priority, &b.priority) {
-                (Priority::High, Priority::High) => a.created_at.cmp(&b.created_at),
-                (Priority::High, _) => std::cmp::Ordering::Less,
-                (_, Priority::High) => std::cmp::Ordering::Greater,
-                (Priority::Medium, Priority::Medium) => a.created_at.cmp(&b.created_at),
-                (Priority::Medium, Priority::Low) => std::cmp::Ordering::Less,
-                (Priority::Low, Priority::Medium) => std::cmp::Ordering::Greater,
-                (Priority::Low, Priority::Low) => a.created_at.cmp(&b.created_at),
-            }
-        });
+        filtered.sort_by_cached_key(|task| (task.category.display_name(), task.category.clone(), Reverse(task.priority), task.created_at));
         
         self.filtered_tasks = filtered.iter().map(|t| t.id).collect();
         
