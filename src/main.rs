@@ -5,6 +5,9 @@ mod storage;
 mod theme;
 mod timer;
 
+#[cfg(test)]
+mod tests;
+
 use anyhow::Result;
 use crossterm::{
     event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
