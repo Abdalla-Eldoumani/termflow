@@ -6,7 +6,7 @@ use anyhow::Result;
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use uuid::Uuid;
-use chrono::Timelike;
+use chrono::{Duration, Local, NaiveDate, Timelike};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputMode {
@@ -179,30 +179,15 @@ impl App {
         self.input_mode = InputMode::Insert;
     }
 
+    /// Counts back from today, or from yesterday while nothing is finished yet today.
     pub fn update_streak(&mut self) {
-        let today = chrono::Local::now().date_naive();
+        let finished_on = |day: NaiveDate| self.stats.daily_completions.get(&day).is_some_and(|count| *count > 0);
+        let today = Local::now().date_naive();
+        let start = if finished_on(today) { today } else { today - Duration::days(1) };
+        let streak = start.iter_days().rev().take_while(|day| finished_on(*day)).count() as u32;
         
-        let completed_today = self.stats.daily_completions.get(&today).unwrap_or(&0);
-        
-        if let Some(last_date) = self.stats.last_active_date {
-            let days_diff = (today - last_date).num_days();
-            
-            if days_diff == 1 && *completed_today > 0 {
-                self.stats.current_streak += 1;
-            } else if days_diff > 1 {
-                self.stats.current_streak = if *completed_today > 0 { 1 } else { 0 };
-            }
-        } else if *completed_today > 0 {
-            self.stats.current_streak = 1;
-        }
-        
-        if self.stats.current_streak > self.stats.longest_streak {
-            self.stats.longest_streak = self.stats.current_streak;
-        }
-        
-        if *completed_today > 0 {
-            self.stats.last_active_date = Some(today);
-        }
+        self.stats.current_streak = streak;
+        self.stats.longest_streak = self.stats.longest_streak.max(streak);
     }
 
     pub fn get_all_categories(&self) -> Vec<Category> {
