@@ -175,7 +175,6 @@ impl App {
         
         self.custom_category_data = CustomCategoryBuilder::default();
         self.custom_category_step = 0;
-        self.input_buffer.clear();
         self.input_mode = InputMode::Insert;
     }
 
