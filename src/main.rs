@@ -12,40 +12,22 @@ use crossterm::{
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
 
-use ratatui::{
-    backend::CrosstermBackend, 
-    Terminal,
-    widgets::{Block, Borders, Paragraph},
-    style::{Color, Modifier, Style},
-    layout::Alignment,
-};
+use ratatui::{backend::CrosstermBackend, Terminal};
 use std::{io, time::Duration};
 
 use crate::app::{App, CustomCategoryBuilder, InputMode};
 use crate::models::TaskStatus;
-use crate::ui::centered_rect;
 
 fn main() -> Result<()> {
+    // Read the tasks first, while an error still prints to a normal terminal.
+    let app = App::new()?;
+
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    terminal.draw(|f| {
-        let area = f.size();
-        let loading = Paragraph::new("🚀 Loading TermFlow...")
-            .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))
-            .alignment(Alignment::Center)
-            .block(Block::default().borders(Borders::NONE));
-        
-        let centered = centered_rect(30, 10, area);
-        f.render_widget(loading, centered);
-    })?;
-    
-    std::thread::sleep(std::time::Duration::from_millis(500));
-
-    let app = App::new()?;
     let res = run_app(&mut terminal, app);
 
     disable_raw_mode()?;
@@ -56,11 +38,7 @@ fn main() -> Result<()> {
     )?;
     terminal.show_cursor()?;
 
-    if let Err(err) = res {
-        println!("Error: {:?}", err);
-    }
-
-    Ok(())
+    res
 }
 
 fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, mut app: App, ) -> Result<()> {
