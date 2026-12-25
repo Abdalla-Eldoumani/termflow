@@ -1,0 +1,55 @@
+
+ TermFlow                           2 of 7 done, 2 finished today, 3-day streak
+ ████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  29%
+ ╭Tasks───────────────────────────────────────────────────────────────────────╮
+ │💪 Health                                                                   │
+ │  ☑ Book the dentist                                                        │
+ │                                                                            │
+ │📚 Learning                                                                 │
+ │  ◐ Read chapter 10 of the Rust book                                        │
+ │> □ Practice problems for Friday                                            │
+ │                                                                            │
+ │🏠 Personal                                                                 │
+ │  ☑ Buy milk                                                                │
+ │  □ Return the library books                                                │
+ │  □ Call the bike shop                                                      │
+ │  □ Back up the laptop                                                      │
+ │                                                                            │
+ │                                                                            │
+ │                                                                            │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+ ╭────────────────────────────────────────────────────────────────────────────╮
+ │n new  Space status  d delete  / search  p Pomodoro  w all keys  q quit     │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+
+
+
+ TermFlow                                                                   2 of 7 done, 2 finished today, 3-day streak
+ ███████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  29%
+ ╭Tasks───────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │💪 Health                                                                                                           │
+ │  ☑ Book the dentist                                                                                                │
+ │                                                                                                                    │
+ │📚 Learning                                                                                                         │
+ │  ◐ Read chapter 10 of the Rust book                                                                                │
+ │> □ Practice problems for Friday                                                                                    │
+ │                                                                                                                    │
+ │🏠 Personal                                                                                                         │
+ │  ☑ Buy milk                                                                                                        │
+ │  □ Return the library books                                                                                        │
+ │  □ Call the bike shop                                                                                              │
+ │  □ Back up the laptop                                                                                              │
+ │                                                                                                                    │
+ │                                                                                                                    │
+ │                                                                                                                    │
+ │                                                                                                                    │
+ │                                                                                                                    │
+ │                                                                                                                    │
+ │                                                                                                                    │
+ │                                                                                                                    │
+ │                                                                                                                    │
+ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │n new  Space status  d delete  / search  p Pomodoro  w all keys  q quit  s statistics  i insights  T time block     │
+ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
