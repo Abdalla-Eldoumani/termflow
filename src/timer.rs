@@ -158,43 +158,9 @@ impl PomodoroTimer {
         format!("{:02}:{:02}", minutes, seconds)
     }
 
-    pub fn get_elapsed_time_formatted(&self) -> String {
-        if let Some(start_time) = self.start_time {
-            let elapsed = if self.is_paused {
-                if let Some(pause_time) = self.pause_time {
-                    pause_time.duration_since(start_time)
-                } else {
-                    start_time.elapsed()
-                }
-            } else {
-                start_time.elapsed()
-            };
-            
-            let total_seconds = elapsed.as_secs();
-            let minutes = total_seconds / 60;
-            let seconds = total_seconds % 60;
-            format!("{:02}:{:02}", minutes, seconds)
-        } else {
-            "00:00".to_string()
-        }
-    }
-
     pub fn should_start_long_break(&self) -> bool {
         self.completed_sessions > 0 && 
         self.completed_sessions % self.settings.sessions_until_long_break == 0
-    }
-
-    pub fn get_next_session_type(&self) -> PomodoroType {
-        match self.session_type {
-            PomodoroType::Work => {
-                if self.should_start_long_break() {
-                    PomodoroType::LongBreak
-                } else {
-                    PomodoroType::ShortBreak
-                }
-            }
-            PomodoroType::ShortBreak | PomodoroType::LongBreak => PomodoroType::Work,
-        }
     }
 
     pub fn get_session_display_name(&self) -> &'static str {
@@ -202,23 +168,6 @@ impl PomodoroTimer {
             PomodoroType::Work => "🍅 Focus Time",
             PomodoroType::ShortBreak => "☕ Short Break",
             PomodoroType::LongBreak => "🌴 Long Break",
-        }
-    }
-
-    pub fn get_motivational_message(&self) -> &'static str {
-        match self.session_type {
-            PomodoroType::Work => {
-                let messages = [
-                    "🔥 Deep focus mode activated!",
-                    "💪 You've got this! Stay focused!",
-                    "🎯 Lock in and make it happen!",
-                    "⚡ Channel your inner productivity beast!",
-                    "🚀 Time to crush this task!",
-                ];
-                messages[self.completed_sessions as usize % messages.len()]
-            }
-            PomodoroType::ShortBreak => "🌱 Take a breather, you've earned it!",
-            PomodoroType::LongBreak => "🏖️ Recharge time! You're doing amazing!",
         }
     }
 }
