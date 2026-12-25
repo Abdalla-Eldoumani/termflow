@@ -190,7 +190,6 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, mut app: App, 
                     InputMode::CreateCategory => match key.code {
                         KeyCode::Esc => {
                             app.input_mode = InputMode::SelectCategory;
-                            app.input_buffer.clear();
                             app.custom_category_step = 0;
                             app.custom_category_data = CustomCategoryBuilder::default();
                         }
@@ -207,9 +206,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, mut app: App, 
                         KeyCode::Enter => {
                             match app.custom_category_step {
                                 0 => {
-                                    if !app.input_buffer.trim().is_empty() {
-                                        app.custom_category_data.name = app.input_buffer.clone();
-                                        app.input_buffer.clear();
+                                    if !app.custom_category_data.name.trim().is_empty() {
                                         app.custom_category_step = 1;
                                     }
                                 }
@@ -224,7 +221,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, mut app: App, 
                         }
                         KeyCode::Char(c) => {
                             match app.custom_category_step {
-                                0 => app.input_buffer.push(c),
+                                0 => app.custom_category_data.name.push(c),
                                 2 => {
                                     if let Some(digit) = c.to_digit(10) {
                                         if digit >= 1 && digit <= 7 {
@@ -237,7 +234,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, mut app: App, 
                         }
                         KeyCode::Backspace => {
                             if app.custom_category_step == 0 {
-                                app.input_buffer.pop();
+                                app.custom_category_data.name.pop();
                             }
                         }
                         _ => {}
@@ -250,7 +247,6 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, mut app: App, 
                             let categories = app.get_all_categories();
                             if app.category_selection == categories.len() {
                                 app.input_mode = InputMode::CreateCategory;
-                                app.input_buffer.clear();
                                 app.custom_category_step = 0;
                             } else {
                                 app.input_mode = InputMode::Insert;
