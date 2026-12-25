@@ -78,14 +78,8 @@ impl Default for CustomCategoryBuilder {
 impl App {
     pub fn new() -> Result<Self> {
         let storage = Storage::new()?;
-        let app_data = storage.load().unwrap_or_else(|_| AppData {
-            tasks: HashMap::new(),
-            custom_categories: Vec::new(),
-            stats: AppStats::default(),
-            config: AppConfig::default(),
-        });
-        
-        let show_welcome = app_data.tasks.is_empty(); // Check before moving
+        let app_data = storage.load()?;
+                let show_welcome = app_data.tasks.is_empty(); // Check before moving
         
         let mut app = Self {
             tasks: app_data.tasks,
