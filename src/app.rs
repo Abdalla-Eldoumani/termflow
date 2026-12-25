@@ -22,6 +22,8 @@ pub enum InputMode {
     FocusMode,
 }
 
+const NOTHING_HIGHLIGHTED: &str = "No task is highlighted. j and k move the highlight.";
+
 #[derive(Debug)]
 pub struct CustomCategoryBuilder {
     pub name: String,
@@ -33,8 +35,11 @@ pub struct CustomCategoryBuilder {
 #[derive(Debug)]
 pub struct App {
     pub tasks: HashMap<Uuid, Task>,
-    pub selected_task: Option<usize>,
+    /// The highlighted task. Every key that changes a task looks here, and so does the screen.
+    pub selected_task: Option<Uuid>,
+    /// The rows of the list, top to bottom.
     pub filtered_tasks: Vec<Uuid>,
+    pub search: String,
     pub input_mode: InputMode,
     pub input_buffer: String,
     pub should_quit: bool,
@@ -43,7 +48,8 @@ pub struct App {
     pub custom_categories: Vec<Category>,
     pub custom_category_step: usize,
     pub custom_category_data: CustomCategoryBuilder,
-    pub show_message: Option<(String, std::time::Instant)>,
+    /// Stays under the list until the next key.
+    pub message: Option<String>,
     pub stats: AppStats,
     pub config: AppConfig,
     pub storage: Storage,
@@ -53,8 +59,6 @@ pub struct App {
     pub pomodoro_timer: PomodoroTimer,
     pub timer_task_id: Option<Uuid>,
     pub show_welcome: bool,
-    pub welcome_animation_frame: usize,
-    pub last_animation_update: std::time::Instant,
 }
 
 impl Default for CustomCategoryBuilder {
@@ -69,10 +73,9 @@ impl Default for CustomCategoryBuilder {
 }
 
 impl App {
-    pub fn new() -> Result<Self> {
-        let storage = Storage::new()?;
+    pub fn new(storage: Storage) -> Result<Self> {
         let app_data = storage.load()?;
-                let show_welcome = app_data.tasks.is_empty(); // Check before moving
+        let show_welcome = app_data.tasks.is_empty();
         
         let mut app = Self {
             tasks: app_data.tasks,
@@ -81,6 +84,7 @@ impl App {
             config: app_data.config,
             selected_task: None,
             filtered_tasks: Vec::new(),
+            search: String::new(),
             input_mode: InputMode::Normal,
             input_buffer: String::new(),
             should_quit: false,
@@ -88,27 +92,17 @@ impl App {
             category_selection: 0,
             custom_category_step: 0,
             custom_category_data: CustomCategoryBuilder::default(),
-            show_message: None,
+            message: None,
             storage,
             last_save: std::time::Instant::now(),
             now: Local::now(),
             pomodoro_timer: PomodoroTimer::new(),
             timer_task_id: None,
             show_welcome,
-            welcome_animation_frame: 0,
-            last_animation_update: std::time::Instant::now(),
         };
         
         app.update_filtered_tasks();
         app.update_streak();
-        
-        if app.tasks.is_empty() {
-            app.show_temporary_message("Welcome to TermFlow! Press 'n' to create your first task ✨".to_string());
-        } else {
-            app.show_temporary_message(format!("Welcome back! You have {} tasks. Current streak: {} 🔥", 
-                app.tasks.len(), app.stats.current_streak));
-        }
-        
         Ok(app)
     }
 
@@ -130,16 +124,21 @@ impl App {
         Ok(())
     }
 
-    pub fn auto_save(&mut self) -> Result<()> {
-        if self.config.auto_save && self.last_save.elapsed().as_secs() > 5 {
-            self.save()?;
-            self.last_save = std::time::Instant::now();
+    fn save_or_say(&mut self) {
+        if let Err(error) = self.save() {
+            self.say(format!("Couldn't save: {error}"));
         }
-        Ok(())
     }
 
-    pub fn show_temporary_message(&mut self, message: String) {
-        self.show_message = Some((message, std::time::Instant::now()));
+    pub fn auto_save(&mut self) {
+        if self.config.auto_save && self.last_save.elapsed().as_secs() > 5 {
+            self.save_or_say();
+            self.last_save = std::time::Instant::now();
+        }
+    }
+
+    pub fn say(&mut self, message: impl Into<String>) {
+        self.message = Some(message.into());
     }
 
     pub fn get_emoji_options() -> Vec<&'static str> {
@@ -212,14 +211,6 @@ impl App {
         })
     }
 
-    pub fn check_message_timeout(&mut self) {
-        if let Some((_, time)) = &self.show_message {
-            if time.elapsed().as_secs() >= 2 {
-                self.show_message = None;
-            }
-        }
-    }
-
     pub fn add_task(&mut self, title: String) {
         if self.check_duplicate_task(&title, &self.new_task_category) {
             return;
@@ -228,34 +219,12 @@ impl App {
         let task = Task::new(title, self.now)
             .with_category(self.new_task_category.clone());
         self.tasks.insert(task.id, task);
+        self.search.clear();
         self.update_filtered_tasks();
         
         self.stats.total_tasks_created += 1;
         
-        let _ = self.auto_save();
-    }
-
-    pub fn complete_task(&mut self, task_id: Uuid) {
-        if let Some(task) = self.tasks.get_mut(&task_id) {
-            task.status = TaskStatus::Done;
-            task.updated_at = self.now;
-            
-            self.stats.total_tasks_completed += 1;
-            let today = self.now.date_naive();
-            *self.stats.daily_completions.entry(today).or_insert(0) += 1;
-            
-            self.update_streak();
-            
-            let messages = vec![
-                "🎉 Awesome job! Task completed!",
-                "💪 You're crushing it! Keep going!",
-                "⚡ Lightning fast! Another one done!",
-                "🌟 Brilliant! You're on fire!",
-                "🚀 Task launched into the done pile!",
-            ];
-            let msg = messages[self.stats.total_tasks_completed as usize % messages.len()];
-            self.show_temporary_message(msg.to_string());
-        }
+        self.auto_save();
     }
 
     pub fn get_completion_stats(&self) -> (usize, usize, f32) {
@@ -272,7 +241,6 @@ impl App {
     }
 
     pub fn cycle_theme(&mut self) {
-        // use crate::theme::Theme;
         self.config.theme = match self.config.theme.as_str() {
             "cyberpunk" => "forest",
             "forest" => "ocean",
@@ -282,11 +250,10 @@ impl App {
             _ => "cyberpunk",
         }.to_string();
         
-        let _ = self.save();
+        self.save_or_say();
     }
     
     pub fn get_theme_colors(&self) -> crate::theme::ThemeColors {
-        // use crate::theme::Theme;
         let theme = match self.config.theme.as_str() {
             "cyberpunk" => Theme::Cyberpunk,
             "forest" => Theme::Forest,
@@ -309,166 +276,113 @@ impl App {
         self.storage.export_to_file("termflow_export.json", &data)
     }
 
-    pub fn get_today_stats(&self) -> (usize, usize) {
-        let today = self.now.date_naive();
-        let today_tasks: Vec<_> = self.tasks.values()
-            .filter(|t| {
-                t.due_date.map(|d| d.date_naive() == today).unwrap_or(false) ||
-                (t.due_date.is_none() && t.created_at.date_naive() == today)
-            })
-            .collect();
-        
-        let completed = today_tasks.iter()
-            .filter(|t| t.status == TaskStatus::Done)
-            .count();
-        
-        (completed, today_tasks.len())
+    pub fn finished_today(&self) -> u32 {
+        *self.stats.daily_completions.get(&self.now.date_naive()).unwrap_or(&0)
     }
-    
+
+    /// Rebuilds the rows from the search, in the order the list is drawn.
     pub fn update_filtered_tasks(&mut self) {
-        let mut tasks: Vec<_> = self.tasks.values().collect();
-        tasks.sort_by_cached_key(|task| (task.category.display_name(), task.category.clone(), Reverse(task.priority), task.created_at));
+        let query = self.search.to_lowercase();
+        let mut tasks: Vec<_> = self.tasks.values().filter(|task| task.matches(&query)).collect();
+        tasks.sort_by_cached_key(|task| {
+            (task.category.display_name(), task.category.clone(), Reverse(task.priority), task.created_at)
+        });
+        self.filtered_tasks = tasks.iter().map(|task| task.id).collect();
         
-        self.filtered_tasks = tasks.iter().map(|t| t.id).collect();
+        let had_highlight = self.selected_task.is_some() || !query.is_empty();
+        if had_highlight && self.selected_row().is_none() {
+            self.selected_task = self.filtered_tasks.first().copied();
+        }
+    }
+
+    pub fn selected_row(&self) -> Option<usize> {
+        self.filtered_tasks.iter().position(|id| Some(*id) == self.selected_task)
     }
 
     pub fn delete_selected_task(&mut self) {
-        if self.tasks.is_empty() {
-            self.show_temporary_message("No tasks to delete!".to_string());
+        let Some(row) = self.selected_row() else {
+            self.say(NOTHING_HIGHLIGHTED);
             return;
-        }
+        };
+        let deleted = self.tasks.remove(&self.filtered_tasks[row]);
+        self.update_filtered_tasks();
+        // The next task moves up into the empty row, so the highlight stays where it was.
+        self.selected_task = self.filtered_tasks.get(row).or(self.filtered_tasks.last()).copied();
         
-        if let Some(selected_idx) = self.selected_task {
-            if let Some(task_id) = self.filtered_tasks.get(selected_idx).copied() {
-                self.tasks.remove(&task_id);
-                self.update_filtered_tasks();
-                
-                if self.filtered_tasks.is_empty() {
-                    self.selected_task = None;
-                } else if selected_idx >= self.filtered_tasks.len() {
-                    self.selected_task = Some(self.filtered_tasks.len() - 1);
-                }
-                
-                self.show_temporary_message("Task deleted!".to_string());
-            }
-        }
-    }
-
-    pub fn search_tasks(&mut self, query: &str) {
-        if query.is_empty() {
-            self.update_filtered_tasks();
-            return;
-        }
-        
-        let query_lower = query.to_lowercase();
-        let mut filtered: Vec<_> = self.tasks
-        .values()
-        .filter(|task| {
-            task.title.to_lowercase().contains(&query_lower) ||
-            task.description
-            .as_ref()
-            .map(|desc| desc.to_lowercase().contains(&query_lower))
-            .unwrap_or(false)
-        })
-        .collect();
-        
-        filtered.sort_by_cached_key(|task| (task.category.display_name(), task.category.clone(), Reverse(task.priority), task.created_at));
-        
-        self.filtered_tasks = filtered.iter().map(|t| t.id).collect();
-        
-        if self.selected_task.map(|idx| idx >= self.filtered_tasks.len()).unwrap_or(false) {
-            self.selected_task = if self.filtered_tasks.is_empty() { None } else { Some(0) };
+        if let Some(task) = deleted {
+            self.say(format!("Deleted {}.", task.title));
         }
     }
     
     pub fn get_selected_task(&self) -> Option<&Task> {
-        self.selected_task
-        .and_then(|idx| self.filtered_tasks.get(idx))
-        .and_then(|id| self.tasks.get(id))
+        self.selected_task.and_then(|id| self.tasks.get(&id))
     }
     
     pub fn toggle_selected_task_status(&mut self) {
-        if self.tasks.is_empty() {
-            self.show_temporary_message("No tasks to toggle! Press 'n' to create one.".to_string());
+        let Some(task) = self.selected_task.and_then(|id| self.tasks.get_mut(&id)) else {
+            self.say(NOTHING_HIGHLIGHTED);
             return;
-        }
+        };
+        let last_change = task.updated_at.date_naive();
+        task.status = match task.status {
+            TaskStatus::Todo => TaskStatus::InProgress,
+            TaskStatus::InProgress => TaskStatus::Done,
+            TaskStatus::Done => TaskStatus::Todo,
+        };
+        task.updated_at = self.now;
         
-        if let Some(task_id) = self.selected_task
-            .and_then(|idx| self.filtered_tasks.get(idx))
-            .copied()
-        {
-            if let Some(task) = self.tasks.get_mut(&task_id) {
-                if task.status == TaskStatus::Done {
-                    self.stats.total_tasks_completed = self.stats.total_tasks_completed.saturating_sub(1);
-                    if let Some(count) = self.stats.daily_completions.get_mut(&task.updated_at.date_naive()) {
-                        *count = count.saturating_sub(1);
-                    }
-                }
-                task.status = match task.status {
-                    TaskStatus::Todo => TaskStatus::InProgress,
-                    TaskStatus::InProgress => TaskStatus::Done,
-                    TaskStatus::Done => TaskStatus::Todo,
-                };
-                task.updated_at = self.now;
+        match task.status {
+            TaskStatus::InProgress => {}
+            TaskStatus::Done => {
+                self.stats.total_tasks_completed += 1;
+                *self.stats.daily_completions.entry(self.now.date_naive()).or_insert(0) += 1;
+                self.say(format!("Done. {} finished today.", self.finished_today()));
             }
-            self.update_streak();
+            // It was done until this key, so it comes off the day it was counted on.
+            TaskStatus::Todo => {
+                self.stats.total_tasks_completed = self.stats.total_tasks_completed.saturating_sub(1);
+                if let Some(count) = self.stats.daily_completions.get_mut(&last_change) {
+                    *count = count.saturating_sub(1);
+                }
+            }
         }
+        self.update_streak();
     }
     
     pub fn move_selection_up(&mut self) {
-        if let Some(selected) = self.selected_task {
-            if selected > 0 {
-                self.selected_task = Some(selected - 1);
-            }
-        } else if !self.filtered_tasks.is_empty() {
-            self.selected_task = Some(0);
-        }
+        let row = self.selected_row().map_or(0, |row| row.saturating_sub(1));
+        self.selected_task = self.filtered_tasks.get(row).copied();
     }
     
     pub fn move_selection_down(&mut self) {
-        if let Some(selected) = self.selected_task {
-            if selected < self.filtered_tasks.len() - 1 {
-                self.selected_task = Some(selected + 1);
-            }
-        } else if !self.filtered_tasks.is_empty() {
-            self.selected_task = Some(0);
-        }
+        let row = self.selected_row().map_or(0, |row| (row + 1).min(self.filtered_tasks.len() - 1));
+        self.selected_task = self.filtered_tasks.get(row).copied();
     }
 
     // Pomodoro Timer Methods
     pub fn start_pomodoro_for_selected_task(&mut self) {
-        if let Some(task_id) = self.get_selected_task().map(|t| t.id) {
-            self.pomodoro_timer.start_session(PomodoroType::Work, Some(task_id));
-            let minutes = self.pomodoro_timer.settings.work_duration_minutes;
-            if let Some(task) = self.tasks.get_mut(&task_id) {
-                task.start_pomodoro(PomodoroType::Work, minutes, self.now);
-            }
-            self.timer_task_id = Some(task_id);
-            self.input_mode = InputMode::PomodoroTimer;
-            self.show_temporary_message("🍅 Pomodoro session started! Stay focused!".to_string());
-        } else {
-            self.show_temporary_message("Select a task first to start a Pomodoro session!".to_string());
-        }
+        let Some(task) = self.selected_task.and_then(|id| self.tasks.get_mut(&id)) else {
+            self.say(NOTHING_HIGHLIGHTED);
+            return;
+        };
+        let minutes = self.pomodoro_timer.settings.work_duration_minutes;
+        task.start_pomodoro(PomodoroType::Work, minutes, self.now);
+        self.timer_task_id = Some(task.id);
+        self.pomodoro_timer.start_session(PomodoroType::Work, self.timer_task_id);
+        self.input_mode = InputMode::PomodoroTimer;
     }
 
     pub fn start_break_session(&mut self, break_type: PomodoroType) {
-        self.pomodoro_timer.start_session(break_type.clone(), None);
+        self.pomodoro_timer.start_session(break_type, None);
         self.timer_task_id = None;
-        let message = match break_type {
-            PomodoroType::ShortBreak => "☕ Short break started! Relax for a moment.",
-            PomodoroType::LongBreak => "🌴 Long break started! You've earned this!",
-            _ => "Break started!",
-        };
-        self.show_temporary_message(message.to_string());
+        self.input_mode = InputMode::PomodoroTimer;
     }
 
     pub fn pause_resume_timer(&mut self) {
         if self.pomodoro_timer.is_paused {
             self.pomodoro_timer.resume();
-            self.show_temporary_message("⏯️ Timer resumed!".to_string());
-        } else if self.pomodoro_timer.is_running {
+        } else {
             self.pomodoro_timer.pause();
-            self.show_temporary_message("⏸️ Timer paused.".to_string());
         }
     }
 
@@ -476,51 +390,28 @@ impl App {
         self.pomodoro_timer.stop();
         self.timer_task_id = None;
         self.input_mode = InputMode::Normal;
-        self.show_temporary_message("⏹️ Timer stopped.".to_string());
+        self.say("Timer stopped.");
     }
 
     pub fn tick_timer(&mut self) {
-        let event = self.pomodoro_timer.tick();
-        match event {
+        match self.pomodoro_timer.tick() {
             TimerEvent::WorkSessionCompleted => {
-                if let Some(task_id) = self.timer_task_id {
-                    if let Some(task) = self.tasks.get_mut(&task_id) {
-                        task.complete_pomodoro();
-                        let total_time = task.get_total_pomodoro_time();
-                        self.show_temporary_message(format!(
-                            "🎉 Pomodoro completed! Total focus time: {}min", 
-                            total_time
-                        ));
-                    }
+                let mut minutes = 0;
+                if let Some(task) = self.timer_task_id.and_then(|id| self.tasks.get_mut(&id)) {
+                    task.complete_pomodoro();
+                    minutes = task.get_total_pomodoro_time();
                 }
-                
-                // Auto-suggest next session
-                if self.pomodoro_timer.should_start_long_break() {
-                    self.show_temporary_message("🌴 Time for a long break! Press 'b' to start.".to_string());
-                } else {
-                    self.show_temporary_message("☕ Time for a short break! Press 'b' to start.".to_string());
-                }
-                
+                let length = if self.pomodoro_timer.should_start_long_break() { "long" } else { "short" };
+                self.say(format!("Pomodoro saved, {minutes} minutes on this task. Press b for a {length} break."));
                 self.input_mode = InputMode::Normal;
-                if let Err(error) = self.save() {
-                    self.show_temporary_message(format!("Couldn't save: {error}"));
-                }
+                self.save_or_say();
             }
             TimerEvent::BreakCompleted | TimerEvent::LongBreakCompleted => {
-                self.show_temporary_message("🚀 Break over! Ready to focus? Press 'p' to start Pomodoro.".to_string());
+                self.say("The break is over. Press p to start the next Pomodoro.");
                 self.input_mode = InputMode::Normal;
             }
             _ => {}
         }
-    }
-
-    pub fn get_timer_display_info(&self) -> (String, f32, String, bool) {
-        let time_remaining = self.pomodoro_timer.get_remaining_time_formatted();
-        let progress = self.pomodoro_timer.get_progress_percentage();
-        let session_name = self.pomodoro_timer.get_session_display_name().to_string();
-        let is_running = self.pomodoro_timer.is_running;
-        
-        (time_remaining, progress, session_name, is_running)
     }
 
     pub fn get_pomodoro_stats(&self) -> (u32, u32, u32) {
@@ -549,59 +440,28 @@ impl App {
     }
 
     pub fn add_time_block_to_selected(&mut self, duration_minutes: u32) {
-        if let Some(task_id) = self.get_selected_task().map(|t| t.id) {
-            if let Some(task) = self.tasks.get_mut(&task_id) {
-                let start_time = self.now + Duration::minutes(5);
-                task.add_time_block(start_time, duration_minutes);
-                self.show_temporary_message(format!(
-                    "⏰ Time block added: {}min starting at {}", 
-                    duration_minutes,
-                    start_time.format("%H:%M")
-                ));
-            }
+        let start_time = self.now + Duration::minutes(5);
+        if let Some(task) = self.selected_task.and_then(|id| self.tasks.get_mut(&id)) {
+            task.add_time_block(start_time, duration_minutes);
+            self.say(format!("Blocked out {} minutes from {}.", duration_minutes, start_time.format("%H:%M")));
         } else {
-            self.show_temporary_message("Select a task first to add a time block!".to_string());
+            self.say(NOTHING_HIGHLIGHTED);
         }
     }
 
-    pub fn get_upcoming_time_blocks(&self) -> Vec<(String, String, String)> {
-        let now = self.now;
-        let mut blocks = Vec::new();
-        
-        for task in self.tasks.values() {
-            for time_block in &task.time_blocks {
-                if time_block.start_time > now {
-                    blocks.push((
-                        task.title.clone(),
-                        time_block.start_time.format("%H:%M").to_string(),
-                        format!("{}min", time_block.duration_minutes),
-                    ));
-                }
-            }
-        }
-        
-        blocks.sort_by(|a, b| a.1.cmp(&b.1)); // Sort by time
-        blocks.truncate(5); // Show only next 5
+    /// The next five blocks: start, minutes, task title.
+    pub fn get_upcoming_time_blocks(&self) -> Vec<(DateTime<Local>, u32, &str)> {
+        let mut blocks: Vec<_> = self.tasks.values()
+            .flat_map(|task| task.time_blocks.iter().map(move |block| (block.start_time, block.duration_minutes, task.title.as_str())))
+            .filter(|(start_time, ..)| *start_time > self.now)
+            .collect();
+        blocks.sort();
+        blocks.truncate(5);
         blocks
-    }
-
-    // Welcome Screen Animation Methods
-    pub fn update_welcome_animation(&mut self) {
-        if self.last_animation_update.elapsed().as_millis() > 500 {
-            self.welcome_animation_frame = (self.welcome_animation_frame + 1) % 8;
-            self.last_animation_update = std::time::Instant::now();
-        }
     }
 
     pub fn dismiss_welcome(&mut self) {
         self.show_welcome = false;
-    }
-
-    pub fn get_welcome_animation_frame(&self) -> &'static str {
-        let frames = [
-            "✨", "🌟", "⭐", "💫", "🌠", "✨", "🌟", "⭐"
-        ];
-        frames[self.welcome_animation_frame]
     }
 
     pub fn should_show_welcome(&self) -> bool {
@@ -673,7 +533,7 @@ impl App {
             .filter(|session| {
                 session.completed && 
                 session.start_time.date_naive() == today &&
-                session.session_type == crate::models::PomodoroType::Work
+                session.session_type == PomodoroType::Work
             })
             .map(|session| session.duration_minutes)
             .sum()
@@ -695,10 +555,10 @@ impl App {
     }
 
     pub fn get_peak_productivity_hours(&self) -> Vec<(u32, u32)> {
-        let mut hour_counts = std::collections::HashMap::new();
+        let mut hour_counts = HashMap::new();
         
         for task in self.tasks.values() {
-            if task.status == crate::models::TaskStatus::Done {
+            if task.status == TaskStatus::Done {
                 let hour = task.updated_at.hour();
                 *hour_counts.entry(hour).or_insert(0) += 1;
             }
