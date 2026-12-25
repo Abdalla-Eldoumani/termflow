@@ -1,5 +1,5 @@
 use crate::models::{Task, Category};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -55,16 +55,23 @@ impl Storage {
         let data_dir = project_dirs.data_dir();
         fs::create_dir_all(data_dir)?;
         
-        Ok(Self {
-            data_path: data_dir.join("termflow_data.json"),
-        })
+        Ok(Self::at(data_dir.join("termflow_data.json")))
+    }
+
+    pub fn at(data_path: PathBuf) -> Self {
+        Self { data_path }
     }
 
     pub fn load(&self) -> Result<AppData> {
         if self.data_path.exists() {
-            let data = fs::read_to_string(&self.data_path)?;
-            let app_data: AppData = serde_json::from_str(&data)?;
-            Ok(app_data)
+            let data = fs::read(&self.data_path)?;
+            serde_json::from_slice(&data).with_context(|| {
+                format!(
+                    "{} is damaged, so TermFlow stopped before writing over it. \
+                     The save before that one is in termflow_data.bak, in the same folder.",
+                    self.data_path.display()
+                )
+            })
         } else {
             Ok(AppData {
                 tasks: HashMap::new(),
